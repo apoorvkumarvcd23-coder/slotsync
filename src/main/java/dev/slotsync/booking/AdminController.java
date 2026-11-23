@@ -26,7 +26,7 @@ public class AdminController {
     @GetMapping("/api/admin/imports")
     public ResponseEntity<List<AdminService.Batch>> imports(@AuthenticationPrincipal SlotUser user) {return response(admin.imports(user.userId()));}
     @PostMapping("/api/admin/imports/preview")
-    public ResponseEntity<AdminService.Batch> preview(@AuthenticationPrincipal SlotUser user,@Valid @RequestBody CsvRequest request) {return response(admin.preview(user.userId(),request.csv()));}
+    public ResponseEntity<AdminService.Batch> preview(@AuthenticationPrincipal SlotUser user,@Valid @RequestBody CsvRequest request) {return response(admin.preview(user.userId(),request.csv(),request.columns()));}
     @PostMapping("/api/admin/imports/{id}/apply")
     public ResponseEntity<AdminService.Batch> apply(@AuthenticationPrincipal SlotUser user,@PathVariable UUID id) {return response(admin.apply(user.userId(),id));}
     @GetMapping("/api/admin/audit")
@@ -34,5 +34,5 @@ public class AdminController {
     public record PolicyRequest(@NotNull @Min(1) Long expectedVersion,@NotNull @Min(1) @Max(1440) Integer maxDurationMinutes,
             @NotNull Boolean approvalRequired,@Min(1) @Max(365) Integer horizonDays,
             @Size(min=1,max=7) List<@NotNull @Min(1) @Max(7) Integer> openingDays,String opensAt,String closesAt) {}
-    public record CsvRequest(@NotNull @Size(max=65536) String csv) {}
+    public record CsvRequest(@NotNull @Size(max=65536) String csv,java.util.Map<String,String> columns) {}
 }

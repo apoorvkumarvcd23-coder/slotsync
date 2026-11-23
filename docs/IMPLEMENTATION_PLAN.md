@@ -22,6 +22,18 @@ split/overnight windows and full v1 acceptance remain outside this increment.
 
 ## Starting point and purpose
 
+### XS02 mapped CSV preview, apply and reconciliation — 23 November
+
+The admin UI and preview endpoint accept an explicit five-field source-header
+mapping with bounded extra columns. Source-row/source-column diagnostics and
+accepted/rejected counts reconcile; immutable previews bind the CSV and mapping
+to actor-scoped replay identity. Reordered mapping keys reuse one batch, while
+changed field assignments create distinct previews. Atomic apply/replay and
+legacy stored previews remain compatible without changing migrations V1–V5.
+This extends S12/S13 within create-only resource imports; it does not implement
+resource updates, booking/user imports or arbitrary transformations. See
+[the contract and checks](ADMIN_WORKFLOWS.md#mapped-source-columns--xs02).
+
 ### Core acceptance — 17 November 2026
 
 The [bounded core acceptance/claim ledger](CORE_ACCEPTANCE.md) records the clean

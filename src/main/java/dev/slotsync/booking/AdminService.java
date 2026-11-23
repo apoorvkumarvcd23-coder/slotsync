@@ -63,14 +63,19 @@ public class AdminService {
     }
 
     public Batch preview(UUID actor,String csv) {
+        return preview(actor,csv,null);
+    }
+    private static final List<String> IMPORT_FIELDS=List.of("code","name","type","location","capacity");
+    public Batch preview(UUID actor,String csv,Map<String,String> columns) {
         if(csv==null || csv.getBytes(StandardCharsets.UTF_8).length>65536)
             throw error(400,"CSV_TOO_LARGE","CSV must be at most 64 KiB.");
-        String hash=digest(csv);
+        Map<String,String> selected=columns==null?null:checkedColumns(columns);
+        String hash=selected==null?digest(csv):digest("columns-v1:"+encode(List.of(csv,new TreeMap<>(selected))));
         return transaction.execute(status->{
             actor(actor,"ADMIN");
             var existing=jdbc.queryForList("SELECT id FROM import_batches WHERE actor_id=? AND input_hash=?",actor,hash);
             if(!existing.isEmpty()) return batch(actor,(UUID)existing.getFirst().get("id"),false);
-            Preview parsed=parseCsv(csv);
+            Preview parsed=parseCsv(csv,selected);
             UUID id=UUID.randomUUID();
             jdbc.update("INSERT INTO import_batches(id,actor_id,input_hash,preview_json,valid) VALUES (?,?,?,?,?)",
                     id,actor,hash,encode(parsed),parsed.errors().isEmpty());
@@ -122,35 +127,57 @@ public class AdminService {
         return new Batch(id,preview,Boolean.TRUE.equals(row.get("valid")),applied,
                 applied?((Number)row.get("applied_count")).intValue():0,replayed);
     }
-    private Preview parseCsv(String source) {
+    private static Map<String,String> checkedColumns(Map<String,String> columns) {
+        if(!columns.keySet().equals(new HashSet<>(IMPORT_FIELDS)) ||
+                columns.values().stream().anyMatch(v->v==null || v.isBlank() || v.length()>100) ||
+                new HashSet<>(columns.values()).size()!=5)
+            throw error(400,"CSV_MAPPING","Map each of code, name, type, location and capacity to a distinct source header.");
+        return Map.copyOf(columns);
+    }
+    private Preview parseCsv(String source,Map<String,String> columns) {
         String csv=source.startsWith("\uFEFF")?source.substring(1):source;
         String[] lines=csv.split("\\r?\\n",-1);
         int length=lines.length;
         if(length>1 && lines[length-1].isEmpty()) length--;
         if(length<2 || length>101) throw error(400,"CSV_ROW_LIMIT","Provide one header and 1–100 resource rows.");
+        List<String> headers;
         try {
-            if(!List.of("code","name","type","location","capacity").equals(fields(lines[0]))) throw new IllegalArgumentException();
-        } catch(IllegalArgumentException failure) { throw error(400,"CSV_HEADER","Expected exactly: code,name,type,location,capacity"); }
+            headers=fields(lines[0]);
+            if(headers.size()>20 || headers.stream().anyMatch(h->h.isBlank() || h.length()>100) ||
+                    new HashSet<>(headers).size()!=headers.size()) throw new IllegalArgumentException();
+            if(columns==null && !IMPORT_FIELDS.equals(headers)) throw new IllegalArgumentException();
+        } catch(IllegalArgumentException failure) { throw error(400,"CSV_HEADER","Use unique nonempty headers (at most 20). Without mapping, expected: code,name,type,location,capacity"); }
+        Map<String,String> selected=columns==null?Map.of("code","code","name","name","type","type","location","location","capacity","capacity"):columns;
+        if(!headers.containsAll(selected.values())) throw error(400,"CSV_MAPPING","Every mapped source header must exist in the CSV.");
         var rows=new ArrayList<ImportRow>(); var errors=new ArrayList<RowError>(); var seen=new HashSet<String>();
         for(int i=1;i<length;i++) {
             int number=i+1;
+            String column="row";
             try {
                 List<String> f=fields(lines[i]);
-                if(f.size()!=5) throw new IllegalArgumentException("Expected five columns.");
-                String code=f.get(0),name=f.get(1),type=f.get(2),location=f.get(3);
+                if(f.size()!=headers.size()) throw new IllegalArgumentException("Expected "+headers.size()+" columns.");
+                String code=f.get(headers.indexOf(selected.get("code"))),name=f.get(headers.indexOf(selected.get("name"))),
+                        type=f.get(headers.indexOf(selected.get("type"))),location=f.get(headers.indexOf(selected.get("location")));
+                column=selected.get("code");
                 if(!code.matches("[A-Z0-9][A-Z0-9_-]{0,63}")) throw new IllegalArgumentException("Invalid code (uppercase letters, digits, _ or -).");
                 if(!seen.add(code)) throw new IllegalArgumentException("Duplicate code in this CSV.");
-                if(name.isBlank()||name.length()>160 || location.isBlank()||location.length()>200)
-                    throw new IllegalArgumentException("Name/location must be nonempty and within 160/200 characters.");
+                column=selected.get("name");
+                if(name.isBlank()||name.length()>160) throw new IllegalArgumentException("Name must be nonempty and within 160 characters.");
+                column=selected.get("location");
+                if(location.isBlank()||location.length()>200) throw new IllegalArgumentException("Location must be nonempty and within 200 characters.");
+                column=selected.get("type");
                 if(!List.of("ROOM","EQUIPMENT").contains(type)) throw new IllegalArgumentException("Type must be ROOM or EQUIPMENT.");
-                if(!f.get(4).matches("[1-9][0-9]{0,5}")) throw new IllegalArgumentException("Capacity must be 1–999999.");
-                int capacity=Integer.parseInt(f.get(4));
+                column=selected.get("capacity");
+                String capacityText=f.get(headers.indexOf(column));
+                if(!capacityText.matches("[1-9][0-9]{0,5}")) throw new IllegalArgumentException("Capacity must be 1–999999.");
+                int capacity=Integer.parseInt(capacityText);
+                column=selected.get("code");
                 if(Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM resources WHERE code=?)",Boolean.class,code)))
                     throw new IllegalArgumentException("Resource code already exists; this import creates resources only.");
                 rows.add(new ImportRow(number,code,name,type,location,capacity));
-            } catch(IllegalArgumentException failure) { errors.add(new RowError(number,failure.getMessage())); }
+            } catch(IllegalArgumentException failure) { errors.add(new RowError(number,failure.getMessage(),column)); }
         }
-        return new Preview(length-1,rows.size(),errors.size(),List.copyOf(rows),List.copyOf(errors));
+        return new Preview(length-1,rows.size(),errors.size(),List.copyOf(rows),List.copyOf(errors),selected);
     }
     // Deliberately bounded dialect: quoted commas/doubled quotes, no multiline cells.
     private static List<String> fields(String line) {
@@ -204,8 +231,8 @@ public class AdminService {
         PolicySchedule schedule() { return new PolicySchedule(horizonDays,openingDays,opensAt,closesAt); }
     }
     public record ImportRow(int row,String code,String name,String type,String location,int capacity) {}
-    public record RowError(int row,String message) {}
-    public record Preview(int inputRows,int acceptedRows,int rejectedRows,List<ImportRow> rows,List<RowError> errors) {}
+    public record RowError(int row,String message,String column) {}
+    public record Preview(int inputRows,int acceptedRows,int rejectedRows,List<ImportRow> rows,List<RowError> errors,Map<String,String> columns) {}
     public record Batch(UUID id,Preview preview,boolean valid,boolean applied,int inserted,boolean replayed) {}
     public record AuditView(UUID id,String actor,String action,String entityId,String details,String createdAt) {}
 }

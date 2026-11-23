@@ -119,6 +119,65 @@ The applied state is durable in PostgreSQL, independent of React memory. A polic
 or import audit failure rolls back its business writes. The browser clears an
 old preview when CSV text changes so it cannot apply an unseen edit.
 
+## Mapped source columns — XS02
+
+Default clients retain the exact five-column header above. To use renamed or
+reordered headers, send optional `columns` alongside `csv` to the same preview
+endpoint. The admin UI's **Map source columns** option supplies these exact
+source-header names:
+
+```json
+{
+  "csv": "Seats,Label,Identifier,Kind,Place,Ignored\n12,Studio,ROOM-MAPPED,ROOM,East,skip",
+  "columns": {
+    "code": "Identifier",
+    "name": "Label",
+    "type": "Kind",
+    "location": "Place",
+    "capacity": "Seats"
+  }
+}
+```
+
+Map exactly the five supported target fields to five distinct existing headers.
+Headers are case-sensitive after the CSV parser trims surrounding whitespace;
+enter their exact parsed names. Headers must be unique/nonempty and no longer
+than 100 characters, with at most 20 source columns. Extra columns are ignored
+after bounded CSV syntax parsing. Existing 64 KiB/100-row/4096-character limits,
+quoted commas/doubled quotes, value validation and create-only rules still apply.
+
+Invalid header/mapping structure returns 400 `CSV_HEADER`/`CSV_MAPPING` without
+creating a preview. Invalid data returns physical line numbers (header is row 1)
+and the source-header `column`, such as `Seats`; malformed row syntax/width uses
+`row`. Each row contributes once to accepted or rejected counts. A batch with
+any rejected row cannot apply. No resources are written during preview.
+
+The saved preview includes the resolved mapping. Explicit-map identity hashes
+the exact CSV plus mapping sorted by target field, scoped to the administrator.
+Changing object-key order reuses the same batch; changing assignments produces
+a distinct batch. Apply accepts only the saved batch ID and never reads current
+textarea/mapping controls. Existing actor/CSV hashes and older preview JSON
+without `columns`/`column` remain readable/applicable/replayable.
+
+The UI clears the displayed preview when CSV text, mapping values or mapping
+mode changes; controls are disabled during submission. Opening a recent batch
+shows its own saved mapping. Applying an existing code still conflicts rather
+than updating it. All rows, applied count and one audit event commit together;
+an audit failure rolls back everything, and retry publishes once.
+
+Six added PostgreSQL integration cases and the actual
+`frontend/e2e/csv.spec.ts` cover mapped errors, quoted values/extra columns,
+counts, map identity, immutable apply, replay, legacy previews and rollback.
+CI retains `csv-mapping.json` and `csv-mapping.png`, and the existing restart
+drill compares stored mapped imports/catalogue/audit across app replacement.
+
+[Native verification](csv-mapping-native-2026-11-23.json) records 49 real
+PostgreSQL 18 integration tests, one policy unit, 16 React tests/build, seven
+actual Chromium scenarios and five UAT cases. Exact mapped-import and role-state
+restart checks pass; owned native services were stopped. Linux/PostgreSQL 17
+Docker evidence is separately verified by publication CI.
+[Actual synthetic mapped import/replay screenshot](evidence/2026-11-23/csv-mapping.png).
+
 ## Audit and restart proof
 
 The readiness helper retries transient TCP resets, closed HTTP connections and

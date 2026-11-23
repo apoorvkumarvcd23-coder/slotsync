@@ -331,6 +331,98 @@ class WorkflowIT {
         if(payload!=null) request.contentType("application/json").content(payload);
         return mvc.perform(request).andReturn();
     }
+    static final Map<String,String> MAPPING=Map.of("code","Identifier","name","Label","type","Kind","location","Place","capacity","Seats");
+    static final String MAPPED_HEADER="Seats,Label,Identifier,Kind,Place,Ignored\n";
+    private MvcResult mapped(Session s,String csv,Map<String,String> columns) throws Exception {
+        return post(s,"/api/admin/imports/preview",json.writeValueAsString(Map.of("csv",csv,"columns",columns)));
+    }
+    @Test void mappedImportReconcilesQuotedValuesExtraColumnsApplyAndExactReplay() throws Exception {
+        Session admin=login("admin");
+        String csv=MAPPED_HEADER+"12,\"Mapped, room\",ROOM-MAPPED,ROOM,East,skip\n1,Camera,KIT-MAPPED,EQUIPMENT,Desk,skip";
+        JsonNode p=body(mapped(admin,csv,MAPPING));
+        assertThat(p.get("valid").asBoolean()).isTrue();
+        assertThat(p.at("/preview/acceptedRows").asInt()).isEqualTo(2);
+        assertThat(p.at("/preview/rows/0/name").asText()).isEqualTo("Mapped, room");
+        assertThat(p.at("/preview/columns/capacity").asText()).isEqualTo("Seats");
+        var reordered=new LinkedHashMap<String,String>();
+        List.of("type","capacity","location","code","name").forEach(k->reordered.put(k,MAPPING.get(k)));
+        assertThat(body(mapped(admin,csv,reordered)).get("id")).isEqualTo(p.get("id"));
+        String path="/api/admin/imports/"+p.get("id").asText()+"/apply";
+        JsonNode applied=body(post(admin,path,null)),replay=body(post(admin,path,null));
+        assertThat(applied.get("inserted").asInt()).isEqualTo(2);
+        assertThat(replay.get("replayed").asBoolean()).isTrue();
+        assertThat(replay.get("preview")).isEqualTo(p.get("preview"));
+        assertThat(count("resources")).isEqualTo(5);
+        assertThat(count("admin_audit_events")).isEqualTo(1);
+    }
+    @Test void mappingIsBoundToPreviewIdentityAndSavedApplyPayload() throws Exception {
+        Session admin=login("admin");
+        String csv=MAPPED_HEADER+"4,Original,ROOM-MAP-HASH,ROOM,Other value,skip";
+        JsonNode first=body(mapped(admin,csv,MAPPING));
+        var changed=new HashMap<>(MAPPING); changed.put("name","Place");changed.put("location","Label");
+        JsonNode second=body(mapped(admin,csv,changed));
+        assertThat(first.get("id")).isNotEqualTo(second.get("id"));
+        assertThat(second.at("/preview/rows/0/name").asText()).isEqualTo("Other value");
+        assertThat(post(admin,"/api/admin/imports/"+first.get("id").asText()+"/apply",null).getResponse().getStatus()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT display_name FROM resources WHERE code='ROOM-MAP-HASH'",String.class)).isEqualTo("Original");
+        assertThat(post(admin,"/api/admin/imports/"+second.get("id").asText()+"/apply",null).getResponse().getStatus()).isEqualTo(409);
+        assertThat(count("resources")).isEqualTo(4);
+    }
+    @Test void mappedErrorsIdentifyPhysicalRowsAndSourceColumnsAndRejectAtomically() throws Exception {
+        Session admin=login("admin");
+        JsonNode p=body(mapped(admin,MAPPED_HEADER+"2,Good,ROOM-MAP-GOOD,ROOM,East,x\n0,Bad,ROOM-MAP-BAD,ROOM,East,x\n2,Dup,ROOM-MAP-GOOD,ROOM,East,x\n2,Kind,ROOM-MAP-KIND,WRONG,East,x",MAPPING));
+        assertThat(p.at("/preview/inputRows").asInt()).isEqualTo(4);
+        assertThat(p.at("/preview/acceptedRows").asInt()).isEqualTo(1);
+        assertThat(p.at("/preview/rejectedRows").asInt()).isEqualTo(3);
+        assertThat(p.at("/preview/errors/0/row").asInt()).isEqualTo(3);
+        assertThat(p.at("/preview/errors/0/column").asText()).isEqualTo("Seats");
+        assertThat(p.at("/preview/errors/1/column").asText()).isEqualTo("Identifier");
+        assertThat(p.at("/preview/errors/2/column").asText()).isEqualTo("Kind");
+        assertThat(post(admin,"/api/admin/imports/"+p.get("id").asText()+"/apply",null).getResponse().getStatus()).isEqualTo(400);
+        assertThat(count("resources")).isEqualTo(3);
+        assertThat(count("admin_audit_events")).isZero();
+    }
+    @Test void invalidMappingsAndAmbiguousHeadersCreateNoPreviews() throws Exception {
+        Session admin=login("admin");
+        var bad=new ArrayList<Map<String,String>>();
+        var missing=new HashMap<>(MAPPING);missing.remove("name");bad.add(missing);
+        var duplicate=new HashMap<>(MAPPING);duplicate.put("name","Identifier");bad.add(duplicate);
+        var absent=new HashMap<>(MAPPING);absent.put("name","Absent");bad.add(absent);
+        var unknown=new HashMap<>(MAPPING);unknown.put("unknown","Ignored");bad.add(unknown);
+        var blank=new HashMap<>(MAPPING);blank.put("name","");bad.add(blank);
+        var nullValue=new HashMap<>(MAPPING);nullValue.put("name",null);bad.add(nullValue);
+        for(var mapping:bad) assertThat(mapped(admin,MAPPED_HEADER+"1,Room,CODE,ROOM,East,x",mapping).getResponse().getStatus()).isEqualTo(400);
+        for(String header:List.of("Seats,Label,Identifier,Kind,Place,Label","Seats,Label,Identifier,Kind,Place,",
+                MAPPED_HEADER.strip()+",x".repeat(15)))
+            assertThat(mapped(admin,header+"\n1,Room,CODE,ROOM,East,x",MAPPING).getResponse().getStatus()).isEqualTo(400);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM import_batches",Integer.class)).isZero();
+    }
+    @Test void legacyStoredPreviewStillReadsAppliesAndReplays() throws Exception {
+        Session admin=login("admin");
+        JsonNode p=body(preview(admin,HEADER+"ROOM-LEGACY,Legacy,ROOM,East,2"));
+        var old=(com.fasterxml.jackson.databind.node.ObjectNode)p.get("preview");
+        old.remove("columns");
+        jdbc.update("UPDATE import_batches SET preview_json=? WHERE id=?::uuid",json.writeValueAsString(old),p.get("id").asText());
+        String path="/api/admin/imports/"+p.get("id").asText()+"/apply";
+        assertThat(post(admin,path,null).getResponse().getStatus()).isEqualTo(200);
+        assertThat(body(post(admin,path,null)).get("replayed").asBoolean()).isTrue();
+        assertThat(count("resources")).isEqualTo(4);
+    }
+    @Test void mappedImportAuditFailureRollsBackAndRetryPublishesOnce() throws Exception {
+        Session admin=login("admin");
+        JsonNode p=body(mapped(admin,MAPPED_HEADER+"2,Room,ROOM-MAP-ROLLBACK,ROOM,East,x",MAPPING));
+        String path="/api/admin/imports/"+p.get("id").asText()+"/apply";
+        failAudit("admin_audit_events");
+        try {
+            assertThat(post(admin,path,null).getResponse().getStatus()).isEqualTo(503);
+            assertThat(count("resources")).isEqualTo(3);
+            assertThat(jdbc.queryForObject("SELECT applied_at IS NULL FROM import_batches WHERE id=?::uuid",Boolean.class,p.get("id").asText())).isTrue();
+        } finally {restoreAudit("admin_audit_events");}
+        assertThat(body(post(admin,path,null)).get("inserted").asInt()).isEqualTo(1);
+        assertThat(body(post(admin,path,null)).get("replayed").asBoolean()).isTrue();
+        assertThat(count("admin_audit_events")).isEqualTo(1);
+    }
+
     private MvcResult policy(Session s,long expected,int duration,boolean approval) throws Exception {
         return post(s,"/api/admin/policy",json.writeValueAsString(Map.of("expectedVersion",expected,"maxDurationMinutes",duration,"approvalRequired",approval)));
     }

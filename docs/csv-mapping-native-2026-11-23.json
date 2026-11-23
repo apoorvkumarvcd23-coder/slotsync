@@ -1,0 +1,60 @@
+{
+  "recorded_at_utc": "2026-11-23T04:15:20.135477+00:00",
+  "date_asia_kolkata": "2026-11-23",
+  "source_base": "f074506e54e0243e3d68c5c88e2d5b5d0bf71380",
+  "source_note": "Native observations cover XS02 in this file history; exact publication head has a separate CI run.",
+  "environment": "Windows, Java21, real PostgreSQL18; Linux/PostgreSQL17 Docker proof is separate CI",
+  "checks": {
+    "postgresql_integration": 49,
+    "fixed_clock_policy_unit": 1,
+    "react_tests": 16,
+    "production_build": "passed",
+    "real_socket_readiness": 2,
+    "real_chromium_scenarios": 7,
+    "formal_uat_cases": 5
+  },
+  "mapped_csv_browser": {
+    "status": "passed",
+    "integration": "Actual React/Spring/PostgreSQL; no API/browser mocks",
+    "columns": {
+      "code": "Identifier",
+      "name": "Label",
+      "type": "Kind",
+      "location": "Place",
+      "capacity": "Seats"
+    },
+    "input": 2,
+    "accepted": 2,
+    "rejected": 0,
+    "inserted": 2,
+    "invalidSourceCellDenied": true,
+    "replayCreatedNoDuplicates": true,
+    "editedMappingInvalidatedPreview": true
+  },
+  "workflow_restart": {
+    "integration": "Actual authenticated HTTP reads before/after application process restart; same database",
+    "checks": [
+      "policy unchanged",
+      "import batches/replay state unchanged",
+      "audit IDs/details unchanged",
+      "catalogue unchanged"
+    ],
+    "resource_count": 9,
+    "applied_imports": 3,
+    "mapped_applied_imports": 1,
+    "status": "passed"
+  },
+  "exact_role_state_and_actor_key_restart": "passed",
+  "restricted_policy_restart": "passed",
+  "owned_app_replacement": {
+    "distinct_processes": true,
+    "previous_exit_code": 1,
+    "method": "Owned Windows app terminated and awaited before replacement with same database; not a graceful-zero-exit claim"
+  },
+  "owned_postgresql_stopped": true,
+  "screenshot": {
+    "path": "evidence/2026-11-23/csv-mapping.png",
+    "sha256": "5fd83a357482043efb22d072cf5c90f79ba29c49f430f84d4662689714a55c7f"
+  },
+  "limits": "Synthetic owned demo. Create-only resource metadata mapping; no updates, booking/user import, arbitrary transformations, scale claim or full December release."
+}

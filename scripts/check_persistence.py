@@ -45,6 +45,8 @@ else:
     (root/"target/workflow-restart.json").write_text(json.dumps({
         "integration": "Actual authenticated HTTP reads before/after application process restart; same database",
         "checks": ["policy unchanged", "import batches/replay state unchanged", "audit IDs/details unchanged", "catalogue unchanged"],
-        "resource_count": len(state["resources"]), "applied_imports": sum(b["applied"] for b in state["imports"]), "status": "passed"
+        "resource_count": len(state["resources"]), "applied_imports": sum(b["applied"] for b in state["imports"]),
+        "mapped_applied_imports": sum(b["applied"] and any(field != source for field, source in (b["preview"].get("columns") or {}).items()) for b in state["imports"]),
+        "status": "passed"
     }, indent=2), encoding="utf-8")
     print("Policy/import/audit/catalogue unchanged after application restart")

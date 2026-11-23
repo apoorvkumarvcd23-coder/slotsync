@@ -8,6 +8,24 @@ const invalid = { id: 'batch-1', valid: false, applied: false, inserted: 0, repl
 const ok = (value: unknown) => ({ ok: true, json: async () => value });
 
 describe('operations workspace', () => {
+  it('submits source mapping, labels source-column errors and invalidates previews after mapping edits', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url: string) => ok(url.endsWith('/policy') ? policy : [])));
+    const mutate = vi.fn().mockResolvedValue(ok({ ...invalid, preview: { ...invalid.preview,
+      columns: { code: 'Identifier', name: 'Label', type: 'Kind', location: 'Place', capacity: 'Seats' },
+      errors: [{ row: 3, column: 'Seats', message: 'Capacity must be 1–999999.' }] } }));
+    render(<OperationsPanel role="ADMIN" mutate={mutate} onResourcesChanged={() => {}} />);
+    fireEvent.click(await screen.findByLabelText('Map source columns'));
+    for (const [field, header] of Object.entries({ code: 'Identifier', name: 'Label', type: 'Kind', location: 'Place', capacity: 'Seats' }))
+      fireEvent.change(screen.getByLabelText('Source column for ' + field), { target: { value: header } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview CSV' }));
+    const preview = await screen.findByRole('region', { name: 'Import preview' });
+    expect(preview).toHaveTextContent('Row 3: Capacity must be 1–999999. (Column: Seats)');
+    expect(preview).toHaveTextContent('capacity ← Seats');
+    expect(JSON.parse(mutate.mock.calls[0][1]).columns.capacity).toBe('Seats');
+    fireEvent.change(screen.getByLabelText('Source column for capacity'), { target: { value: 'Count' } });
+    expect(screen.queryByRole('region', { name: 'Import preview' })).not.toBeInTheDocument();
+    expect(mutate).toHaveBeenCalledTimes(1);
+  });
   it('waits for initial policy metadata and preserves the first user edit through a pending save', async () => {
     let finishInitial!: (value: ReturnType<typeof ok>) => void;
     let finishSave!: (value: ReturnType<typeof ok>) => void;

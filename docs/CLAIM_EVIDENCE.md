@@ -30,6 +30,18 @@ identify the native PostgreSQL 18 captures separately from Linux/PostgreSQL 17 C
 
 ## Remaining core gates
 
+XS02 mapped CSV workflow: `AdminService.preview/parseCsv`, `AdminController`
+and `OperationsPanel` implement explicit source-header mappings, saved preview
+identity, source-column errors and apply/replay. Six added `WorkflowIT` cases
+exercise actual PostgreSQL mapped apply/replay, map-key reordering, changed-map
+identity/conflicts, error reconciliation, invalid maps/headers, legacy JSON
+compatibility and audit-failure rollback/retry. React regression checks mapping
+submission, source-column labels and preview invalidation; actual
+`frontend/e2e/csv.spec.ts` checks two-row apply/replay against the full app.
+The existing workflow restart verifier also compares the mapped batch's exact
+stored preview, catalogue and audit state. This is create-only mapping,
+not resource updates, bulk booking/user import or a full v1 release.
+
 - The bounded core is audited in [CORE_ACCEPTANCE.md](CORE_ACCEPTANCE.md).
   A core tag still requires passing CI of its reviewed acceptance commit.
 

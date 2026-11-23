@@ -7,7 +7,7 @@ const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
 type Batch = { id: string; valid: boolean; applied: boolean; inserted: number; replayed: boolean;
   preview: { inputRows: number; acceptedRows: number; rejectedRows: number;
     rows: { row: number; code: string; name: string; type: string; location: string; capacity: number }[];
-    errors: { row: number; message: string }[] } };
+    errors: { row: number; message: string; column?: string }[]; columns?: Record<string, string> } };
 type Audit = { id: string; actor: string; action: string; entityId: string; details: string; createdAt: string };
 type Approval = { owner: string; policyVersion: number;
   booking: { id: string; resourceName: string; startsAt: string; endsAt: string } };
@@ -76,6 +76,8 @@ function Admin({ mutate, onResourcesChanged }: { mutate: Mutate; onResourcesChan
   const [opens, setOpens] = useState('00:00');
   const [closes, setCloses] = useState('24:00');
   const [csv, setCsv] = useState('code,name,type,location,capacity\nROOM-CEDAR,Cedar studio,ROOM,Demo campus / East wing,12');
+  const [mapped, setMapped] = useState(false);
+  const [columns, setColumns] = useState<Record<string, string>>({ code: 'code', name: 'name', type: 'type', location: 'location', capacity: 'capacity' });
   const [batch, setBatch] = useState<Batch | null>(null);
   const [recent, setRecent] = useState<Batch[]>([]);
   const [audit, setAudit] = useState<Audit[]>([]);
@@ -107,7 +109,7 @@ function Admin({ mutate, onResourcesChanged }: { mutate: Mutate; onResourcesChan
   async function preview(event: React.FormEvent) {
     event.preventDefault(); setBatch(null);
     await act(async () => {
-      const value = await (await mutate('/api/admin/imports/preview', JSON.stringify({ csv }))).json() as Batch;
+      const value = await (await mutate('/api/admin/imports/preview', JSON.stringify({ csv, ...(mapped ? { columns } : {}) }))).json() as Batch;
       setBatch(value); setRecent(await read<Batch[]>('/api/admin/imports'));
     });
   }
@@ -143,14 +145,20 @@ function Admin({ mutate, onResourcesChanged }: { mutate: Mutate; onResourcesChan
     </form>
     <form onSubmit={preview} aria-label="Resource CSV import" className="admin-block">
       <h3>Import resources</h3>
-      <p>Create-only CSV, at most 100 rows / 64 KiB. Fixed columns: code,name,type,location,capacity. Types: ROOM or EQUIPMENT. Duplicate codes reject the whole batch. Quoted commas are supported; multiline cells are not.</p>
-      <label htmlFor="resource-csv">Resource CSV</label><textarea id="resource-csv" rows={6} maxLength={65536} value={csv} onChange={e => { setCsv(e.target.value); setBatch(null); }} required />
+      <p>Create-only CSV, at most 100 rows / 64 KiB. Default columns: code,name,type,location,capacity. Or map these five fields to distinct source headers; extra columns are ignored (20 columns maximum). Types: ROOM or EQUIPMENT. Duplicate codes reject the whole batch. Quoted commas are supported; multiline cells are not.</p>
+      <label className="check-label"><input type="checkbox" disabled={busy} checked={mapped} onChange={e => { setMapped(e.target.checked); setBatch(null); }} />Map source columns</label>
+      {mapped && <fieldset disabled={busy}><legend>Source headers (exact names)</legend>
+        {Object.keys(columns).map(field => <label key={field}>Source column for {field}<input required maxLength={100} value={columns[field]}
+          onChange={e => { setColumns({ ...columns, [field]: e.target.value }); setBatch(null); }} /></label>)}
+      </fieldset>}
+      <label htmlFor="resource-csv">Resource CSV</label><textarea id="resource-csv" disabled={busy} rows={6} maxLength={65536} value={csv} onChange={e => { setCsv(e.target.value); setBatch(null); }} required />
       <button disabled={busy} type="submit">Preview CSV</button>
     </form>
     {batch && <section aria-label="Import preview" className="admin-block">
       <h3>Import preview</h3>
       <p>{batch.preview.inputRows} input · {batch.preview.acceptedRows} accepted · {batch.preview.rejectedRows} rejected</p>
-      {batch.preview.errors.map(row => <p className="row-error" key={row.row}>Row {row.row}: {row.message}</p>)}
+      {batch.preview.columns && <p>Saved mapping: {Object.entries(batch.preview.columns).map(([field, source]) => field + ' ← ' + source).join(' · ')}</p>}
+      {batch.preview.errors.map(row => <p className="row-error" key={row.row}>Row {row.row}: {row.message}{row.column && ' (Column: ' + row.column + ')'}</p>)}
       <div className="table-scroll"><table><thead><tr><th>Row</th><th>Code</th><th>Name</th><th>Type</th><th>Location</th><th>Capacity</th></tr></thead>
         <tbody>{batch.preview.rows.map(row => <tr key={row.row}><td>{row.row}</td><td>{row.code}</td><td>{row.name}</td><td>{row.type}</td><td>{row.location}</td><td>{row.capacity}</td></tr>)}</tbody></table></div>
       <p>{batch.applied ? 'Applied: ' + batch.inserted + ' inserted. Reapplying is safe.' : batch.valid ? 'Nothing written yet. Confirm to atomically create all resources.' : 'Nothing imported. Fix every error and preview again.'}</p>

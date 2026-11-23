@@ -8,6 +8,13 @@ and [core contract](docs/CORE_ACCEPTANCE.md). Current main adds configurable UTC
 weekly opening hours and booking horizon through the [versioned policy workflow](docs/WEEKLY_POLICY.md);
 the existing v0.1.0 tag remains the bounded core. Full v1 gates remain open.
 
+**23 November: mapped resource CSV imports.** Administrators can map the five
+resource fields to reordered/renamed source headers, preview source-column
+errors, then atomically apply and retry the saved batch without duplicate
+resources. Editing the CSV or mapping clears the displayed preview. Existing
+fixed-header clients and stored batches remain compatible. Imports remain
+create-only. See [the mapping contract](docs/ADMIN_WORKFLOWS.md#mapped-source-columns--xs02).
+
 Java 21 / Spring Boot 3.5.16 serves a React/TypeScript resource screen from the
 same origin. Flyway creates a PostgreSQL 17 schema and three synthetic room/kit
 fixtures. The database enforces half-open, timezone-aware, non-overlapping active
