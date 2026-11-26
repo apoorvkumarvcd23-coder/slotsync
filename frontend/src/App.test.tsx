@@ -17,10 +17,10 @@ describe('resource catalogue', () => {
     expect(await screen.findByText('Atlas meeting room')).toBeVisible();
     expect(screen.getByText('Portable projector kit')).toBeVisible();
     expect(screen.getByText(/Session-based booking/)).toBeVisible();
-    expect(fetch).toHaveBeenCalledWith('/api/resources', expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(fetch).toHaveBeenCalledWith('/api/resources?limit=20', expect.objectContaining({ signal: expect.any(AbortSignal) }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Resource type' }), { target: { value: 'ROOM' } });
     expect(screen.queryByText('Portable projector kit')).not.toBeInTheDocument();
-    expect(screen.getByText('8 people')).toBeVisible();
+    expect(await screen.findByText('8 people')).toBeVisible();
   });
 
   it('shows an empty result without inventing resources', async () => {

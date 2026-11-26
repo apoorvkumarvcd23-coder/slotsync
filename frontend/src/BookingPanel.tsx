@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Resource } from './App';
 import OperationsPanel from './OperationsPanel';
+import usePagedList, { PageButtons } from './usePagedList';
 
 type Session = { username: string | null; role: string | null; csrfToken: string; csrfHeader: string };
 type Booking = { id: string; resourceId: string; resourceName: string; startsAt: string; endsAt: string; status: string };
@@ -15,7 +16,10 @@ export default function BookingPanel({ resources, selectedId, onResourcesChanged
   const [session, setSession] = useState<Session | null>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [bookings, setBookings] = useState<Booking[]>([]);
+  const pager = usePagedList<Booking>('/api/bookings', session?.role === 'REQUESTER', session?.username || '');
+  const bookings = pager.items;
+  const [bookingStatus, setBookingStatus] = useState('');
+  const [bookingSearch, setBookingSearch] = useState('');
   const [resourceId, setResourceId] = useState(selectedId || resources[0]?.id || '');
   const [start, setStart] = useState(initialStart);
   const [end, setEnd] = useState(() => new Date(new Date(start + 'Z').getTime() + 3600000).toISOString().slice(0, 16));
@@ -27,9 +31,7 @@ export default function BookingPanel({ resources, selectedId, onResourcesChanged
   useEffect(() => { if (selectedId) setResourceId(selectedId); }, [selectedId]);
 
   async function loadBookings() {
-    const result = await fetch('/api/bookings', { credentials: 'same-origin' });
-    if (!result.ok) throw new Error('Bookings could not be loaded. Sign in again if your session expired.');
-    setBookings(await result.json() as Booking[]);
+    pager.reload();
   }
 
   async function loadSession() {
@@ -37,6 +39,7 @@ export default function BookingPanel({ resources, selectedId, onResourcesChanged
     if (!response.ok) throw new Error('Session service is unavailable.');
     const current = await response.json() as Session;
     if (typeof current.csrfToken !== 'string' || typeof current.csrfHeader !== 'string') throw new Error('Invalid session response.');
+    if (current.username !== session?.username) { pager.filter({}); setBookingStatus(''); setBookingSearch(''); }
     setSession(current);
     if (current.role === 'REQUESTER') await loadBookings();
     return current;
@@ -82,7 +85,7 @@ export default function BookingPanel({ resources, selectedId, onResourcesChanged
     setBusy(true); setError(''); setNotice('');
     try {
       await mutate('/api/logout');
-      setBookings([]); setSession(null); request.current = null;
+      setSession(null); request.current = null;
       await loadSession();
     } catch (failure) { setError((failure as Error).message); }
     finally { setBusy(false); }
@@ -99,7 +102,7 @@ export default function BookingPanel({ resources, selectedId, onResourcesChanged
     try {
       const response = await mutate('/api/bookings', payload, { 'Idempotency-Key': request.current.key });
       const saved = await response.json() as Booking;
-      setBookings(previous => [saved, ...previous.filter(booking => booking.id !== saved.id)]);
+      await loadBookings();
       request.current = null;
       setNotice(saved.status === 'APPROVED' ? 'Booking confirmed by the current policy.' : 'Booking submitted. Pending bookings hold the slot until a decision or cancellation.');
     } catch (failure) { setError((failure as Error).message); }
@@ -110,8 +113,8 @@ export default function BookingPanel({ resources, selectedId, onResourcesChanged
     setBusy(true); setError(''); setNotice('');
     try {
       const response = await mutate('/api/bookings/' + id + '/cancel');
-      const cancelled = await response.json() as Booking;
-      setBookings(previous => previous.map(booking => booking.id === id ? cancelled : booking));
+      await response.json();
+      await loadBookings();
       setNotice('Booking cancelled. The slot is available for a new request.');
     } catch (failure) { setError((failure as Error).message); }
     finally { setBusy(false); }
@@ -144,14 +147,24 @@ export default function BookingPanel({ resources, selectedId, onResourcesChanged
           </div>
           <button type="submit" disabled={busy}>Create booking</button>
         </form>
-        <div className="own-bookings" aria-label="Your bookings">
+        <section className="own-bookings" aria-label="Your bookings">
           <div className="catalogue-heading"><h2>My bookings</h2><button disabled={busy} onClick={() => void loadBookings().catch(f => setError((f as Error).message))}>Refresh bookings</button></div>
-          {bookings.length === 0 && <p>No bookings yet.</p>}
+          <form className="actions" onSubmit={event => { event.preventDefault(); pager.filter({ status: bookingStatus, q: bookingSearch }); }}>
+            <label>Booking status<select aria-label="Booking status" value={bookingStatus} onChange={event => setBookingStatus(event.target.value)}>
+              <option value="">All statuses</option>{['PENDING','APPROVED','CANCELLED','REJECTED'].map(value => <option key={value} value={value}>{value[0] + value.slice(1).toLowerCase()}</option>)}
+            </select></label>
+            <label>Find a booked resource<input maxLength={100} value={bookingSearch} onChange={event => setBookingSearch(event.target.value)} /></label>
+            <button disabled={busy || pager.loading}>Filter bookings</button>
+          </form>
+          {pager.error && <p role="alert">{pager.error}</p>}
+          {pager.loading && <p>Loading bookings…</p>}
+          {!pager.loading && !pager.error && bookings.length === 0 && <p>No bookings yet.</p>}
           {bookings.map(booking => <article className="booking-row" key={booking.id}>
             <div><h3>{booking.resourceName}</h3><p>{showTime(booking.startsAt)} — {showTime(booking.endsAt)}</p><strong className="type-label">{booking.status}</strong></div>
             {['PENDING', 'APPROVED'].includes(booking.status) && <button disabled={busy} onClick={() => cancel(booking.id)}>Cancel booking</button>}
           </article>)}
-        </div>
+          <PageButtons {...pager} loading={pager.loading || busy} />
+        </section>
       </>}
     </>}
   </section>;

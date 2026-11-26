@@ -12,6 +12,9 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.ArrayList;
+import dev.slotsync.Browse;
+import org.springframework.http.ResponseEntity;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.dao.DataAccessException;
@@ -87,6 +90,53 @@ public class BookingService {
             lockActor(actor);
             return jdbc.query(SELECT + " WHERE b.owner_id=? ORDER BY b.starts_at DESC,b.id LIMIT 100", BookingService::view, actor);
         });
+    }
+
+    public ResponseEntity<List<BookingView>> browse(UUID actor, int limit, String after, String status, String q) {
+        return atomic(() -> {
+            lockActor(actor);
+            String state = Browse.text(status), search = Browse.text(q);
+            if (!state.isEmpty() && !List.of("PENDING","APPROVED","CANCELLED","REJECTED").contains(state)) throw Browse.invalid();
+            String scope = "bookings\n"+actor+"\n"+limit+"\n"+state+"\n"+search;
+            var query = browseQuery(SELECT+" WHERE b.owner_id=?", actor, limit, after, scope, search, false);
+            if (!state.isEmpty()) { query.sql += " AND b.status=?"; query.args.add(state); }
+            query.sql += " ORDER BY b.starts_at DESC,b.id DESC LIMIT ?"; query.args.add(limit+1);
+            var rows = jdbc.query(query.sql, BookingService::view, query.args.toArray());
+            return Browse.response(rows, limit, scope, b -> b.startsAt()+"\n"+b.id());
+        });
+    }
+
+    public ResponseEntity<List<ApprovalView>> browseApprovals(UUID actor, int limit, String after, String q) {
+        return atomic(() -> {
+            lockActor(actor,"APPROVER");
+            String search=Browse.text(q), scope="approvals\n"+actor+"\n"+limit+"\n"+search;
+            var query=browseQuery(SELECT.replace("b.*,","b.*,u.username,")+" JOIN users u ON u.id=b.owner_id WHERE b.status='PENDING' AND b.owner_id<>?",
+                    actor,limit,after,scope,search,true);
+            query.sql += " ORDER BY b.starts_at,b.id LIMIT ?"; query.args.add(limit+1);
+            var rows=jdbc.query(query.sql,(rs,row)->new ApprovalView(view(rs,row),rs.getString("username"),rs.getLong("policy_version_id")),query.args.toArray());
+            return Browse.response(rows,limit,scope,b->b.booking().startsAt()+"\n"+b.booking().id());
+        });
+    }
+
+    private static class ListQuery {
+        String sql; final ArrayList<Object> args=new ArrayList<>();
+        ListQuery(String sql, UUID actor) { this.sql=sql; args.add(actor); }
+    }
+    private static ListQuery browseQuery(String sql, UUID actor, int limit, String after, String scope, String search, boolean ascending) {
+        Browse.limit(limit);
+        var query=new ListQuery(sql,actor);
+        if (!search.isEmpty()) { query.sql+=" AND position(lower(?) in lower(r.code || ' ' || r.display_name || ' ' || r.location))>0"; query.args.add(search); }
+        String position=Browse.position(after,scope);
+        if (position!=null) {
+            try {
+                String[] parts=position.split("\n",-1);
+                if (parts.length!=2) throw Browse.invalid();
+                query.sql+=" AND (b.starts_at,b.id)"+(ascending?">":"<")+"(?,?)";
+                query.args.add(OffsetDateTime.ofInstant(Instant.parse(parts[0]),ZoneOffset.UTC));
+                query.args.add(UUID.fromString(parts[1]));
+            } catch (java.time.DateTimeException | IllegalArgumentException e) { throw Browse.invalid(); }
+        }
+        return query;
     }
 
     public BookingView get(UUID actor, UUID id) {

@@ -1,5 +1,11 @@
 # SlotSync
 
+**27 November: bounded catalogue, booking and approval browsing.** The screens
+now have resource search, status/type filters and 20-row pages. Server queries
+retain requester ownership and approver permissions, with stable tied-row
+ordering and cursors bound to the actor and filters. See [API/UI behavior and
+verification](docs/BROWSING.md).
+
 Configurable room and equipment booking with transactional conflict prevention.
 
 **Status: v0.1.0 core accepted on 18 November 2026.** See the

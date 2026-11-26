@@ -26,8 +26,10 @@ public class BookingController {
     }
 
     @GetMapping
-    public ResponseEntity<List<BookingService.BookingView>> list(@AuthenticationPrincipal SlotUser user) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(bookings.list(user.userId()));
+    public ResponseEntity<List<BookingService.BookingView>> list(@AuthenticationPrincipal SlotUser user,
+            @RequestParam(defaultValue="100") int limit, @RequestParam(required=false) String after,
+            @RequestParam(required=false) String status, @RequestParam(required=false) String q) {
+        return bookings.browse(user.userId(),limit,after,status,q);
     }
 
     @GetMapping("/{id}")

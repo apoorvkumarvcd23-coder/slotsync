@@ -14,8 +14,10 @@ public class ApprovalController {
     private final BookingService bookings;
     public ApprovalController(BookingService bookings) {this.bookings=bookings;}
     @GetMapping
-    public ResponseEntity<List<BookingService.ApprovalView>> queue(@AuthenticationPrincipal SlotUser user) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(bookings.approvals(user.userId()));
+    public ResponseEntity<List<BookingService.ApprovalView>> queue(@AuthenticationPrincipal SlotUser user,
+            @RequestParam(defaultValue="100") int limit, @RequestParam(required=false) String after,
+            @RequestParam(required=false) String q) {
+        return bookings.browseApprovals(user.userId(),limit,after,q);
     }
     @PostMapping("/{id}/decision")
     public ResponseEntity<BookingService.BookingView> decide(@AuthenticationPrincipal SlotUser user,@PathVariable UUID id,@Valid @RequestBody DecisionRequest request) {

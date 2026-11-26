@@ -1,0 +1,82 @@
+{
+  "status": "passed",
+  "recorded_at_utc": "2026-11-26T19:40:40.237047+00:00",
+  "source_base": "f41e2b4bf7e7df0aea13e80d2e69518592ae659e",
+  "scope": "XS03 bounded actor-scoped filters and keyset pagination",
+  "platform": "Windows",
+  "java": 21,
+  "postgresql": 18,
+  "node": "v24.14.0",
+  "checks": {
+    "postgresql_integration": 54,
+    "policy_unit": 1,
+    "react_tests": 20,
+    "type_checked_build": "passed",
+    "browser_scenarios": 8,
+    "formal_uat_cases": 5,
+    "readiness_socket_cases": 2,
+    "failures": 0,
+    "skips": 0
+  },
+  "pagination": {
+    "status": "passed",
+    "resources": 30,
+    "ownBookings": 25,
+    "strangerBookings": 1,
+    "pageSize": 20,
+    "tiedStarts": true,
+    "actorCursorDenied": true,
+    "requesterApprovalDenied": true,
+    "cataloguePages": [
+      20,
+      10
+    ],
+    "bookingPages": [
+      20,
+      5
+    ],
+    "approvalPages": [
+      20,
+      5
+    ],
+    "filterResetsPage": true,
+    "mutationRefreshUsesServerFilters": true,
+    "noForeignBookingsReturned": true,
+    "integration": "Actual React/Spring/PostgreSQL and separate cookie sessions; no HTTP or database mocks"
+  },
+  "actual_app_restart": {
+    "replacements": 3,
+    "catalogue_import_audit_preserved": true,
+    "mapped_imports": 1,
+    "restricted_weekly_policy_preserved": true,
+    "role_view_checks": 8,
+    "actor_key_replay_preserved": true,
+    "windows_termination_exit_codes": [
+      1
+    ],
+    "limits": "Actual owned process replacement; termination exit retained, not a graceful-zero-exit claim"
+  },
+  "source_hash_basis": "SHA-256 of UTF-8 source files after CRLF-to-LF normalization; matches staged Git blobs",
+  "source_files_sha256": {
+    "src/main/java/dev/slotsync/Browse.java": "11e28866f1aba64e1ced882cda7a1d3ff00cb042948899999dc008678df496af",
+    "src/main/java/dev/slotsync/resource/ResourceController.java": "499794e38219ecf9383aea31b5e674da71cb0ea4930357bf684951676600764d",
+    "src/main/java/dev/slotsync/booking/BookingService.java": "47dba3d34b1f36815b30b3608afe13deaf51b80fd732c6b2041da3fbb66dfe81",
+    "frontend/src/usePagedList.tsx": "d21e5609e41c16767e96ac443d88446d89176e27f9812289a093f4489efe61e7",
+    "frontend/src/App.tsx": "c47f20da342d609f75186aaa661d35a002bdd27fc7372318c4631b933ceb7853",
+    "frontend/src/BookingPanel.tsx": "8156d993e7c1c96867b58fbf4b3f3b66ad3ef429bcadb46e17b3273fec6bad8f",
+    "frontend/src/OperationsPanel.tsx": "8124234322dd344050c85bf57129496bcb4a414a22652f7c645fa2e8d0c06345"
+  },
+  "screenshots_sha256": {
+    "pagination-requester.png": "503f90420b404c16f62a13dfeb52bf6fee48007804594baa98af022d231e6875",
+    "pagination-approver.png": "2a49e5debca978e30fc9b4619a7314c4ebd5ea582fd126e0146ec89393ce3349"
+  },
+  "reproduce": [
+    "./mvnw verify",
+    "cd frontend && npm ci && npm test && npm run build",
+    "python scripts/init_demo.py",
+    "docker compose up --build --wait",
+    "cd frontend && npm run test:e2e && npm run test:uat",
+    "See CI for readiness outage and actual restart checks"
+  ],
+  "limits": "Real native PostgreSQL18 differs from clean CI PostgreSQL17/Testcontainers. Live cursor traversal is not a snapshot export, arbitrary date/sort facility, bounded DB scan guarantee, production-scale benchmark or full December release. Schema V1\u2013V5 and dependencies unchanged."
+}

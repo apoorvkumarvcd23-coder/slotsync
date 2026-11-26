@@ -14,7 +14,8 @@ identify the native PostgreSQL 18 captures separately from Linux/PostgreSQL 17 C
 | Claim | Code | Executable evidence |
 | --- | --- | --- |
 | Same-origin React catalogue reads real PostgreSQL resources | `frontend/src/App.tsx`, `resource/ResourceController.java`, `Dockerfile` | `FoundationIT.catalogueIsDeterministicAndContainsOnlyPublicFields`; `frontend/e2e/catalogue.spec.ts` |
-| Inactive resources are hidden; ordering is stable | `ResourceRepository.java` | `inactiveResourcesAreHidden`, catalogue API assertion |
+| Inactive resources are hidden; ordering is stable | `ResourceController.java` | `inactiveResourcesAreHidden`, catalogue API assertion |
+| Bounded, filtered cursor lists preserve actor scope and tied-row order | `Browse.java`, `ResourceController`, `BookingService.browse/browseApprovals`, React page controls | Five PostgreSQL cases in `BookingIT`; three paging/race/retry React cases; actual `zz-pagination.spec.ts` checks 30 resources, 25 own/one foreign booking and all three screens. See [contract and limits](BROWSING.md) |
 | Versioned schema and repeatable synthetic fixtures | `db/migration/V1*`, `V2*` | `migrationsValidateAndCanRunAgainWithoutDuplicatingFixtures` |
 | PostgreSQL prevents active overlaps, including equivalent UTC instants | V1 `no_overlapping_active_bookings` | `pendingAndApprovedSlotsBothPreventOverlap`, `equivalentTimeZonesStillConflict` |
 | Adjacent/different-resource bookings and released slots are allowed | V1 exclusion predicate/range bounds | `adjacentSlotsAndDifferentResourcesAreAllowed`, `cancelledAndRejectedSlotsDoNotHoldTime`, `cancellationFreesTimeAndReactivationCannotBypassConstraint` |

@@ -250,6 +250,110 @@ class BookingIT {
         assertNoWrites();
     }
 
+    @Test
+    void cataloguePagesAreBoundedFilteredAndCompleteWithoutWildcards() throws Exception {
+        for (int n=0;n<105;n++) jdbc.update("INSERT INTO resources(id,code,display_name,type_code,location,capacity) VALUES (?,?,?,?,?,?)",
+                UUID.randomUUID(),String.format("PAGE-%03d",n),"Pagination resource "+n,n%2==0?"ROOM":"EQUIPMENT","Synthetic test",1);
+        var first=mvc.perform(get("/api/resources").param("q","pagination").param("limit","100"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store")).andReturn();
+        assertThat(parse(first).size()).isEqualTo(100);
+        var rest=mvc.perform(get("/api/resources").param("q","pagination").param("limit","100")
+                .param("after",first.getResponse().getHeader("X-Next-Cursor"))).andExpect(status().isOk()).andReturn();
+        assertThat(parse(rest).size()).isEqualTo(5);
+        assertThat(rest.getResponse().getHeader("X-Next-Cursor")).isNull();
+        assertThat(parse(rest).get(0).get("code").asText()).isEqualTo("PAGE-100");
+        assertThat(parse(mvc.perform(get("/api/resources").param("q","pagination")).andReturn()).size()).isEqualTo(100);
+        var filtered=parse(mvc.perform(get("/api/resources").param("q","pagination").param("type","EQUIPMENT").param("limit","100")).andReturn());
+        assertThat(filtered.size()).isEqualTo(52);
+        for (var item:filtered) assertThat(item.get("type").asText()).isEqualTo("EQUIPMENT");
+        assertThat(parse(mvc.perform(get("/api/resources").param("q","%' OR 1=1 --")).andReturn()).size()).isZero();
+        jdbc.update("UPDATE resources SET active=false WHERE code='PAGE-100'");
+        assertThat(parse(mvc.perform(get("/api/resources").param("q","PAGE-100")).andReturn()).size()).isZero();
+    }
+
+    @Test
+    void bookingCursorTraversesTiesWithoutExposingAnotherActorOrChangingFilters() throws Exception {
+        var expected=new java.util.HashSet<String>();
+        Instant tied=future();
+        for (int n=0;n<8;n++) {
+            UUID id=UUID.randomUUID(); if(n<5) expected.add(id.toString());
+            browseFixture(id,n<5?ALICE:BOB,"CANCELLED",tied);
+        }
+        Session alice=login("alice"), bob=login("bob");
+        var seen=new java.util.HashSet<String>(); String cursor=null,firstCursor=null;
+        do {
+            var request=authorized(get("/api/bookings").param("limit","2").param("status","CANCELLED").param("q","Atlas").param("ownerId",BOB.toString()),alice);
+            if(cursor!=null) request.param("after",cursor);
+            var result=mvc.perform(request).andExpect(status().isOk()).andReturn();
+            assertThat(parse(result).size()).isLessThanOrEqualTo(2);
+            for(var row:parse(result)) assertThat(seen.add(row.get("id").asText())).isTrue();
+            cursor=result.getResponse().getHeader("X-Next-Cursor"); if(firstCursor==null) firstCursor=cursor;
+        } while(cursor!=null);
+        assertThat(seen).isEqualTo(expected);
+        mvc.perform(authorized(get("/api/bookings").param("limit","2").param("status","CANCELLED").param("q","Atlas").param("after",firstCursor),bob)).andExpect(status().isBadRequest());
+        mvc.perform(authorized(get("/api/bookings").param("limit","2").param("status","REJECTED").param("q","Atlas").param("after",firstCursor),alice)).andExpect(status().isBadRequest());
+        String decoded=new String(java.util.Base64.getUrlDecoder().decode(firstCursor),java.nio.charset.StandardCharsets.UTF_8);
+        String malformed=java.util.Base64.getUrlEncoder().withoutPadding().encodeToString((decoded.substring(0,decoded.indexOf('\n')+1)+"not-a-time\nnot-an-id").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        mvc.perform(authorized(get("/api/bookings").param("limit","2").param("status","CANCELLED").param("q","Atlas").param("after",malformed),alice)).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void approvalPagesContainOnlyEligiblePendingRowsAndRequireCurrentRole() throws Exception {
+        Instant time=future();
+        for(int n=0;n<6;n++) browseFixture(UUID.randomUUID(),n%2==0?ALICE:BOB,"PENDING",time.plusSeconds(n*3600L));
+        browseFixture(UUID.randomUUID(),UUID.nameUUIDFromBytes("approver".getBytes()),"PENDING",time.plusSeconds(8*3600));
+        browseFixture(UUID.randomUUID(),ALICE,"CANCELLED",time);
+        Session approver=login("approver"); var ids=new java.util.HashSet<String>(); String cursor=null;
+        do {
+            var request=authorized(get("/api/approvals").param("limit","2").param("q","Atlas"),approver);
+            if(cursor!=null) request.param("after",cursor);
+            var result=mvc.perform(request).andExpect(status().isOk()).andReturn();
+            for(var row:parse(result)) {
+                assertThat(row.get("owner").asText()).isNotEqualTo("approver");
+                assertThat(row.get("booking").get("status").asText()).isEqualTo("PENDING");
+                assertThat(ids.add(row.get("booking").get("id").asText())).isTrue();
+            }
+            cursor=result.getResponse().getHeader("X-Next-Cursor");
+        } while(cursor!=null);
+        assertThat(ids).hasSize(6);
+        mvc.perform(get("/api/approvals")).andExpect(status().isUnauthorized());
+        for(String role:List.of("alice","admin")) mvc.perform(authorized(get("/api/approvals"),login(role))).andExpect(status().isForbidden());
+        jdbc.update("UPDATE users SET role='REQUESTER' WHERE username='approver'");
+        mvc.perform(authorized(get("/api/approvals"),approver)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void invalidListQueriesFailBeforeReturningRowsAndDisabledActorsCannotBrowse() throws Exception {
+        Session alice=login("alice"), approver=login("approver");
+        for(String endpoint:List.of("/api/resources","/api/bookings","/api/approvals")) {
+            Session actor=endpoint.endsWith("approvals")?approver:alice;
+            for(String limit:List.of("0","101","-1","not-a-number")) mvc.perform(authorized(get(endpoint).param("limit",limit),actor)).andExpect(status().isBadRequest());
+            mvc.perform(authorized(get(endpoint).param("after","bad-cursor"),actor)).andExpect(status().isBadRequest());
+            mvc.perform(authorized(get(endpoint).param("q","x".repeat(101)),actor)).andExpect(status().isBadRequest());
+        }
+        mvc.perform(get("/api/resources").param("type","UNKNOWN")).andExpect(status().isBadRequest());
+        mvc.perform(authorized(get("/api/bookings").param("status","UNKNOWN"),alice)).andExpect(status().isBadRequest());
+        jdbc.update("UPDATE users SET enabled=false WHERE id=?",ALICE);
+        mvc.perform(authorized(get("/api/bookings"),alice)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void earlierInsertionDoesNotDuplicateOrShiftTheNextCataloguePage() throws Exception {
+        for(String code:List.of("PAGE-B","PAGE-C","PAGE-D")) jdbc.update("INSERT INTO resources(id,code,display_name,type_code,location,capacity) VALUES (?,?,?,'ROOM','Synthetic test',1)",UUID.randomUUID(),code,"Pagination "+code);
+        var first=mvc.perform(get("/api/resources").param("q","Pagination").param("limit","2")).andReturn();
+        String cursor=first.getResponse().getHeader("X-Next-Cursor");
+        jdbc.update("INSERT INTO resources(id,code,display_name,type_code,location,capacity) VALUES (?,?,?,'ROOM','Synthetic test',1)",UUID.randomUUID(),"PAGE-A","Pagination inserted earlier");
+        var second=mvc.perform(get("/api/resources").param("q","Pagination").param("limit","2").param("after",cursor)).andReturn();
+        assertThat(parse(second).size()).isEqualTo(1);
+        assertThat(parse(second).get(0).get("code").asText()).isEqualTo("PAGE-D");
+        mvc.perform(get("/api/resources").param("q","Pagination").param("type","ROOM").param("limit","2").param("after",cursor)).andExpect(status().isBadRequest());
+    }
+
+    private void browseFixture(UUID id, UUID owner, String state, Instant start) {
+        jdbc.update("INSERT INTO bookings(id,resource_id,owner_id,starts_at,ends_at,status,policy_version_id) VALUES (?,?,?,?,?,?,1)",id,UUID.fromString(ROOM),owner,
+                java.time.OffsetDateTime.ofInstant(start,ZoneOffset.UTC),java.time.OffsetDateTime.ofInstant(start.plusSeconds(1800),ZoneOffset.UTC),state);
+    }
+
     private Session login(String username) throws Exception {
         MvcResult anonymous = mvc.perform(get("/api/session")).andReturn();
         JsonNode token = parse(anonymous);

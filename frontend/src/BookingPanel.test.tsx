@@ -32,16 +32,18 @@ describe('booking workspace', () => {
   it('retains one request key on a lost response, uses the refreshed CSRF and cancels safely', async () => {
     const keys: string[] = [];
     let posts = 0;
+    let rows: typeof saved[] = [];
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url: string, request?: RequestInit) => {
       if (url === '/api/session') return ok(requester);
       if (url === '/api/bookings' && request?.method === 'POST') {
         keys.push((request.headers as Record<string, string>)['Idempotency-Key']);
         expect((request.headers as Record<string, string>)['X-CSRF-TOKEN']).toBe('after-login');
         if (++posts === 1) throw new TypeError('lost response');
+        rows = [saved];
         return ok(saved, 200);
       }
-      if (url.endsWith('/cancel')) return ok({ ...saved, status: 'CANCELLED' });
-      return ok([]);
+      if (url.endsWith('/cancel')) { rows = [{ ...saved, status: 'CANCELLED' }]; return ok(rows[0]); }
+      return ok(rows);
     }));
     render(<BookingPanel resources={resources} selectedId="resource-id" />);
     const button = await screen.findByRole('button', { name: 'Create booking' });
@@ -79,6 +81,20 @@ describe('booking workspace', () => {
     fireEvent.change(screen.getByLabelText('End (UTC)'), { target: { value: '2027-01-02T11:00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create booking' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('That slot is already held');
+  });
+
+  it('applies status and resource search through the bounded server query', async () => {
+    const fetch = vi.fn().mockImplementation(async (url: string) => url === '/api/session' ? ok(requester)
+      : ok(url.includes('status=CANCELLED') ? [{ ...saved, status: 'CANCELLED' }] : []));
+    vi.stubGlobal('fetch', fetch);
+    render(<BookingPanel resources={resources} selectedId="" />);
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Booking status' }), { target: { value: 'CANCELLED' } });
+    fireEvent.change(screen.getByLabelText('Find a booked resource'), { target: { value: 'Atlas' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Filter bookings' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Filter bookings' }));
+    expect(await screen.findByText('CANCELLED', { exact: true })).toBeVisible();
+    expect(fetch).toHaveBeenLastCalledWith('/api/bookings?limit=20&status=CANCELLED&q=Atlas', expect.anything());
+    expect(screen.queryByRole('button', { name: 'Cancel booking' })).not.toBeInTheDocument();
   });
 
   it('logout drops private booking state and loads an anonymous CSRF token', async () => {

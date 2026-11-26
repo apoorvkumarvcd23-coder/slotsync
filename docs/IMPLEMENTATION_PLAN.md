@@ -22,6 +22,18 @@ split/overnight windows and full v1 acceptance remain outside this increment.
 
 ## Starting point and purpose
 
+### XS03 bounded list filters and pagination — 27 November
+
+Resource, requester booking and approval lists now support bounded keyset
+traversal with stable unique tie breakers and query/actor-bound cursors.
+Resource substring/type filters and booking status filters execute in SQL;
+ownership and current account roles remain server-enforced. All three React
+screens use 20-row pages, filter resets and aborted stale requests. Mutations
+refresh the filtered first page. Existing API array shapes remain, with default
+100/max100 and a next-cursor header. See [the contract and checks](BROWSING.md).
+This extends S09/S10 without changing migrations/dependencies; live pages are
+not a snapshot export, arbitrary sorting/date filters or full v1 acceptance.
+
 ### XS02 mapped CSV preview, apply and reconciliation — 23 November
 
 The admin UI and preview endpoint accept an explicit five-field source-header

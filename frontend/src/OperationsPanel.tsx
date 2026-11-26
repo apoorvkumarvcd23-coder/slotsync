@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import usePagedList, { PageButtons } from './usePagedList';
 
 type Mutate = (path: string, body?: string) => Promise<Response>;
 type Policy = { version: number; maxDurationMinutes: number; approvalRequired: boolean;
@@ -39,13 +40,13 @@ export default function OperationsPanel({ role, mutate, onResourcesChanged }: { 
 }
 
 function Approvals({ mutate }: { mutate: Mutate }) {
-  const [queue, setQueue] = useState<Approval[]>([]);
+  const pager = usePagedList<Approval>('/api/approvals');
+  const queue = pager.items;
+  const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
-  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  async function refresh() { setQueue(await read<Approval[]>('/api/approvals')); setLoaded(true); }
-  useEffect(() => { void refresh().catch(f => setError((f as Error).message)); }, []);
+  async function refresh() { pager.reload(); }
   async function decide(id: string, decision: 'APPROVED' | 'REJECTED') {
     setBusy(true); setError(''); setNotice('');
     try { await mutate('/api/approvals/' + id + '/decision', JSON.stringify({ decision })); await refresh(); setNotice('Decision saved: ' + decision); }
@@ -54,16 +55,22 @@ function Approvals({ mutate }: { mutate: Mutate }) {
   }
   return <section aria-label="Approval workspace">
     <div className="catalogue-heading"><h2>Pending approvals</h2><button disabled={busy} onClick={() => void refresh().catch(f => setError((f as Error).message))}>Refresh queue</button></div>
-    <p>Pending requests hold their slot. You cannot decide your own booking. Showing up to 100 requests.</p>
+    <p>Pending requests hold their slot. You cannot decide your own booking. Showing up to 20 requests per page.</p>
+    <form className="actions" onSubmit={event => { event.preventDefault(); pager.filter({ q: search }); }}>
+      <label>Approval resource search<input maxLength={100} value={search} onChange={event => setSearch(event.target.value)} /></label>
+      <button disabled={busy || pager.loading}>Filter approvals</button>
+    </form>
     {error && <p role="alert" className="notice error">{error}</p>}
     {notice && <p role="status" className="notice">{notice}</p>}
-    {!loaded && !error && <p role="status">Loading approval queue…</p>}
-    {loaded && queue.length === 0 && <p>No pending requests.</p>}
+    {pager.error && <p role="alert">{pager.error}</p>}
+    {pager.loading && <p>Loading approval queue…</p>}
+    {!pager.loading && !pager.error && queue.length === 0 && <p>No pending requests.</p>}
     {queue.map(item => <article className="booking-row" key={item.booking.id}>
       <div><h3>{item.booking.resourceName}</h3><p>{item.owner} · policy v{item.policyVersion}</p><p>{time(item.booking.startsAt)} — {time(item.booking.endsAt)}</p></div>
       <div className="actions"><button disabled={busy} onClick={() => void decide(item.booking.id, 'APPROVED')}>Approve</button>
         <button disabled={busy} onClick={() => void decide(item.booking.id, 'REJECTED')}>Reject</button></div>
     </article>)}
+    <PageButtons {...pager} loading={pager.loading || busy} />
   </section>;
 }
 
