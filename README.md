@@ -1,5 +1,10 @@
 # SlotSync
 
+**3 December: administrator audit JSON and policy diffs.** Download a bounded
+event trail with explicit truncation and entity filtering. New policy events
+record before/after values and changed fields, while legacy records remain
+readable. See [the export contract and requirement/UAT handover](docs/AUDIT_HANDOVER.md).
+
 **27 November: bounded catalogue, booking and approval browsing.** The screens
 now have resource search, status/type filters and 20-row pages. Server queries
 retain requester ownership and approver permissions, with stable tied-row

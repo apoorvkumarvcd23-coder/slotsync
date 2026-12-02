@@ -8,6 +8,14 @@ const invalid = { id: 'batch-1', valid: false, applied: false, inserted: 0, repl
 const ok = (value: unknown) => ({ ok: true, json: async () => value });
 
 describe('operations workspace', () => {
+  it('offers a bounded audit JSON download in the administration workspace', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url: string) => ok(url.endsWith('/policy') ? policy : [])));
+    render(<OperationsPanel role="ADMIN" mutate={vi.fn()} onResourcesChanged={() => {}} />);
+    const link = await screen.findByRole('link', { name: 'Download audit JSON' });
+    expect(link).toHaveAttribute('href', '/api/admin/audit/export');
+    expect(link).toHaveAttribute('download');
+    expect(screen.getByRole('region', { name: 'Audit history' })).toHaveTextContent('latest 1,000 events');
+  });
   it('submits source mapping, labels source-column errors and invalidates previews after mapping edits', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url: string) => ok(url.endsWith('/policy') ? policy : [])));
     const mutate = vi.fn().mockResolvedValue(ok({ ...invalid, preview: { ...invalid.preview,

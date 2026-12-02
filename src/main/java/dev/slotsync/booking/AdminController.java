@@ -13,7 +13,8 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 public class AdminController {
     private final AdminService admin;
-    public AdminController(AdminService admin) {this.admin=admin;}
+    private final AuditExportService exports;
+    public AdminController(AdminService admin,AuditExportService exports) {this.admin=admin;this.exports=exports;}
     private static <T> ResponseEntity<T> response(T value) {return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(value);}
     @GetMapping("/api/policy")
     public ResponseEntity<AdminService.Policy> policy() {return response(admin.currentPolicy());}
@@ -31,6 +32,13 @@ public class AdminController {
     public ResponseEntity<AdminService.Batch> apply(@AuthenticationPrincipal SlotUser user,@PathVariable UUID id) {return response(admin.apply(user.userId(),id));}
     @GetMapping("/api/admin/audit")
     public ResponseEntity<List<AdminService.AuditView>> audit(@AuthenticationPrincipal SlotUser user) {return response(admin.audit(user.userId()));}
+    @GetMapping(value="/api/admin/audit/export",produces="application/json")
+    public ResponseEntity<AuditExportService.Export> export(@AuthenticationPrincipal SlotUser user,
+            @RequestParam(defaultValue="1000") int limit,@RequestParam(required=false) String entityId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+            .header("Content-Disposition","attachment; filename=slotsync-audit.json")
+            .body(exports.export(user.userId(),limit,entityId));
+    }
     public record PolicyRequest(@NotNull @Min(1) Long expectedVersion,@NotNull @Min(1) @Max(1440) Integer maxDurationMinutes,
             @NotNull Boolean approvalRequired,@Min(1) @Max(365) Integer horizonDays,
             @Size(min=1,max=7) List<@NotNull @Min(1) @Max(7) Integer> openingDays,String opensAt,String closesAt) {}

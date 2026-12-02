@@ -176,6 +176,7 @@ function Admin({ mutate, onResourcesChanged }: { mutate: Mutate; onResourcesChan
       {recent.map(item => <p key={item.id}><button disabled={busy} onClick={() => setBatch(item)}>Open batch {item.id.slice(0, 8)}</button> {item.applied ? item.inserted + ' inserted' : item.valid ? 'Ready to apply' : 'Has row errors'}</p>)}
     </section>
     <section className="admin-block" aria-label="Audit history"><h3>Audit history</h3><p>Latest 200 booking, decision, policy and import events.</p>
+      <p><a href="/api/admin/audit/export" download>Download audit JSON</a> — latest 1,000 events; the file flags older omitted records.</p>
       <div className="table-scroll"><table><thead><tr><th>UTC time</th><th>Actor</th><th>Action</th><th>Entity</th><th>Change</th></tr></thead>
         <tbody>{audit.map(row => <tr key={row.id}><td>{time(row.createdAt)}</td><td>{row.actor}</td><td>{row.action}</td><td>{row.entityId}</td><td>{describeChange(row.details)}</td></tr>)}</tbody></table></div>
     </section>

@@ -1,5 +1,10 @@
 # Implemented scope and evidence
 
+XS04 adds [bounded admin audit export and typed policy diffs](AUDIT_HANDOVER.md):
+five new real PostgreSQL cases, one React case, actual browser file download and
+typed-export equality across app restart. Native observations are recorded in
+[the 3 December report](audit-native-2026-12-03.json); full current CI remains required.
+
 The [17 November core acceptance audit](CORE_ACCEPTANCE.md) covers the complete
 bounded v0.1.0 workflow, including CORE10 UAT. The slice reports below retain
 their original source/platform labels. Full December v1.0.0, production scale

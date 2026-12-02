@@ -32,6 +32,10 @@ with opener.open(request, timeout=10) as response:
 state = {"policy": get("/api/admin/policy"),
          "imports": get("/api/admin/imports"), "audit": get("/api/admin/audit"),
          "resources": get("/api/resources")}
+export = get("/api/admin/audit/export")
+assert export.pop("generatedAt")
+assert export["schemaVersion"] == 1 and export["returned"] == len(export["events"])
+state["audit_export"] = export
 assert any(batch["applied"] and batch["inserted"] == 2 for batch in state["imports"])
 assert any(row["action"] == "REJECTED" for row in state["audit"])
 assert any(row["action"] == "RESOURCES_IMPORTED" for row in state["audit"])
@@ -44,7 +48,9 @@ else:
     assert state == json.loads(path.read_text(encoding="utf-8")), "Workflow state changed across restart"
     (root/"target/workflow-restart.json").write_text(json.dumps({
         "integration": "Actual authenticated HTTP reads before/after application process restart; same database",
-        "checks": ["policy unchanged", "import batches/replay state unchanged", "audit IDs/details unchanged", "catalogue unchanged"],
+        "checks": ["policy unchanged", "import batches/replay state unchanged", "audit IDs/details unchanged", "catalogue unchanged", "bounded typed audit export unchanged"],
+        "audit_export_rows": export["returned"], "audit_export_truncated": export["truncated"],
+        "audit_export_unchanged": True,
         "resource_count": len(state["resources"]), "applied_imports": sum(b["applied"] for b in state["imports"]),
         "mapped_applied_imports": sum(b["applied"] and any(field != source for field, source in (b["preview"].get("columns") or {}).items()) for b in state["imports"]),
         "status": "passed"

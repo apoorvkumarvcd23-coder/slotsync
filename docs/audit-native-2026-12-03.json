@@ -1,0 +1,115 @@
+{
+  "status": "passed",
+  "recorded_at_utc": "2026-12-02T19:35:31.093912+00:00",
+  "source_base": "1810742b5974e487262070837c8dd1bc3c8dad36",
+  "scope": "XS04 bounded admin audit export, typed policy diffs and requirement/config/UAT/issue handover",
+  "platform": "Windows",
+  "java": 21,
+  "postgresql": 18,
+  "checks": {
+    "postgresql_integration": 59,
+    "policy_unit": 1,
+    "new_audit_cases": 5,
+    "react_tests": 21,
+    "type_checked_build": "passed",
+    "browser_scenarios": 9,
+    "formal_uat_cases": 5,
+    "readiness_socket_cases": 2,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "audit_download": {
+    "status": "passed",
+    "schemaVersion": 1,
+    "returned": 1,
+    "limit": 1000,
+    "truncated": false,
+    "policyEntity": "2",
+    "before": {
+      "version": 1,
+      "maxDurationMinutes": 1440,
+      "approvalRequired": true,
+      "horizonDays": 365,
+      "openingDays": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "opensAt": "00:00",
+      "closesAt": "24:00"
+    },
+    "after": {
+      "version": 2,
+      "maxDurationMinutes": 180,
+      "approvalRequired": true,
+      "horizonDays": 365,
+      "openingDays": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "opensAt": "00:00",
+      "closesAt": "24:00"
+    },
+    "changes": {
+      "maxDurationMinutes": {
+        "to": 180,
+        "from": 1440
+      }
+    },
+    "entityFilterMatched": true,
+    "requesterDenied": true,
+    "anonymousDenied": true,
+    "credentialsExcluded": true,
+    "limits": "Bounded latest events; generatedAt is not a cross-request snapshot or complete-history export."
+  },
+  "actual_app_restart": {
+    "replacements": 3,
+    "audit_export_unchanged": true,
+    "exported_rows": 81,
+    "export_truncated": false,
+    "mapped_catalogue_import_audit_preserved": true,
+    "restricted_weekly_policy_preserved": true,
+    "role_view_checks": 8,
+    "actor_key_replay_preserved": true,
+    "windows_termination_exit_codes": [
+      1
+    ],
+    "limits": "Actual owned process replacement with Windows terminate exit retained; not graceful-zero-exit proof"
+  },
+  "dependency_repair": {
+    "package": "ws",
+    "previous": "8.22.1",
+    "current": "8.23.1",
+    "development_only": true,
+    "advisory": "https://github.com/advisories/GHSA-37g9-w4hg-h9qr",
+    "npm_audit_total": 0,
+    "direct_package_versions_unchanged": true,
+    "separate_commit": "d40f7f7334477acb0d2625b2551fdda54d46f868"
+  },
+  "source_hash_basis": "UTF-8 files normalized CRLF to LF; verified against Git blobs",
+  "source_files_sha256": {
+    "src/main/java/dev/slotsync/booking/AuditExportService.java": "ce29edeb397f7161486dce96419e79b7dbf419902ef5acd7ced21624b44eec6b",
+    "src/main/java/dev/slotsync/booking/AdminService.java": "a2fa0b561e31de4c553ed6cb4dffd0217203d9c6fdfb53bf01422543709d1043",
+    "src/main/java/dev/slotsync/booking/AdminController.java": "eb15981262d9ca19ff3a0c41d95ca47e7bcd90519340f2af584d7ca68c33cca9",
+    "src/test/java/dev/slotsync/WorkflowIT.java": "def4387407814789cddc2cf5ceafb47b521350981f88da67ab5a3b34997b24ad",
+    "frontend/src/OperationsPanel.tsx": "c39c868665fdb5d57eee707f0a70c76d3a2899f1cbb432a8f70bae8b3662f4b9",
+    "frontend/src/OperationsPanel.test.tsx": "fcb58b1f2c7bb19c612d08885446d104d249994b4ad0683ce9e0a4c86f3470c9",
+    "frontend/e2e/audit.spec.ts": "dd861eb265d77bf41767f67ab3e7d9deb22c14f49ba7875359dc3e5a521a3a99",
+    "scripts/check_persistence.py": "588e78bfa7182fdceceae977043ef9f90f69870b4dec10621f4ffe1027ae7c9f",
+    "frontend/package-lock.json": "d293f5b2417a3ede3473a149328d80f66b55003412c835d72917f8f0e2f45ba6",
+    ".github/workflows/ci.yml": "d47c45f2b14d58ca4908d0a89ccfbbd601fa36f2afe44edae7c26a1072c4410e"
+  },
+  "screenshot_sha256": "4c703a6e13988ff692dbba50368036fae695bf17c93f3508c9d707c9dc994458",
+  "owned_native_services_stopped": true,
+  "limits": "Native Java21/PG18 is distinct from clean Linux PG17/Testcontainers CI. Latest1-1000 events with explicit truncation, not complete history, cross-request snapshot, signed/tamper-proof ledger or full v1 acceptance. Legacy missing before-values are preserved without invention. Migrations V1-V5 unchanged; one development transitive dependency repaired."
+}

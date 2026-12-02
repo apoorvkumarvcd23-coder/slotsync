@@ -423,6 +423,76 @@ class WorkflowIT {
         assertThat(count("admin_audit_events")).isEqualTo(1);
     }
 
+    @Test void auditExportContainsPolicyBeforeAfterAndOnlyChangedFieldsWithoutWriting() throws Exception {
+        Session admin=login("admin");
+        JsonNode before=body(mvc.perform(auth(get("/api/admin/policy"),admin)).andReturn());
+        JsonNode saved=body(policy(admin,before.get("version").asLong(),180,true));
+        MvcResult download=mvc.perform(auth(get("/api/admin/audit/export"),admin)).andExpect(status().isOk())
+            .andExpect(header().string("Cache-Control","no-store"))
+            .andExpect(header().string("Content-Disposition","attachment; filename=slotsync-audit.json")).andReturn();
+        JsonNode report=body(download),details=report.get("events").get(0).get("details");
+        assertThat(report.get("schemaVersion").asInt()).isEqualTo(1);
+        assertThat(report.get("returned").asInt()).isEqualTo(1);
+        assertThat(report.get("truncated").asBoolean()).isFalse();
+        assertThat(details.get("before")).isEqualTo(before);
+        assertThat(details.get("after")).isEqualTo(saved);
+        assertThat(details.get("policy")).isEqualTo(saved);
+        assertThat(details.get("previousVersion").asLong()).isEqualTo(before.get("version").asLong());
+        assertThat(details.get("changes").size()).isEqualTo(1);
+        assertThat(details.get("changes").get("maxDurationMinutes").get("to").asInt()).isEqualTo(180);
+        policy(admin,saved.get("version").asLong(),180,true);
+        assertThat(count("admin_audit_events")).isEqualTo(1);
+    }
+    @Test void auditExportIsBoundedFilteredStableAndExplicitlyTruncated() throws Exception {
+        Session admin=login("admin");
+        jdbc.update("INSERT INTO admin_audit_events(id,actor_id,action,entity_id,details_json,created_at) "
+            +"SELECT md5('export-fixture-'||n)::uuid,?,'POLICY_CHANGED',(n%2)::text,'{}',TIMESTAMPTZ '2026-01-01 00:00:00+00' FROM generate_series(1,1002) n",id("admin"));
+        JsonNode all=body(mvc.perform(auth(get("/api/admin/audit/export"),admin)).andReturn());
+        assertThat(all.get("returned").asInt()).isEqualTo(1000);
+        assertThat(all.get("truncated").asBoolean()).isTrue();
+        String path="/api/admin/audit/export?entityId=1&limit=10";
+        JsonNode filtered=body(mvc.perform(auth(get(path),admin)).andReturn());
+        assertThat(filtered.get("returned").asInt()).isEqualTo(10);
+        assertThat(filtered.get("truncated").asBoolean()).isTrue();
+        for(JsonNode row:filtered.get("events")) assertThat(row.get("entityId").asText()).isEqualTo("1");
+        assertThat(body(mvc.perform(auth(get(path),admin)).andReturn()).get("events")).isEqualTo(filtered.get("events"));
+        assertThat(count("admin_audit_events")).isEqualTo(1002);
+    }
+    @Test void auditExportCombinesBookingTransitionsAndLegacyAdminDetails() throws Exception {
+        Session admin=login("admin"),alice=login("alice");
+        JsonNode booking=body(create(alice,2,30));
+        String entity=booking.get("id").asText();
+        jdbc.update("INSERT INTO admin_audit_events(id,actor_id,action,entity_id,details_json) VALUES (?,?, 'POLICY_CHANGED',?,'{\"previousVersion\":1,\"policy\":{\"version\":2}}')",UUID.randomUUID(),id("admin"),entity);
+        JsonNode report=body(mvc.perform(auth(get("/api/admin/audit/export").param("entityId",entity),admin)).andReturn());
+        assertThat(report.get("returned").asInt()).isEqualTo(2);
+        Set<String> kinds=new HashSet<>();
+        for(JsonNode event:report.get("events")) {
+            kinds.add(event.get("category").asText());
+            assertThat(event.get("details").isObject()).isTrue();
+            assertThat(event.get("entityId").asText()).isEqualTo(entity);
+        }
+        assertThat(kinds).containsExactlyInAnyOrder("BOOKING","ADMIN");
+    }
+    @Test void auditExportRejectsWrongRolesAndRevokedAdminSessions() throws Exception {
+        mvc.perform(get("/api/admin/audit/export")).andExpect(status().isUnauthorized());
+        for(String name:List.of("alice","approver")) mvc.perform(auth(get("/api/admin/audit/export"),login(name))).andExpect(status().isForbidden());
+        Session admin=login("admin");
+        jdbc.update("UPDATE users SET role='REQUESTER' WHERE id=?",id("admin"));
+        mvc.perform(auth(get("/api/admin/audit/export"),admin)).andExpect(status().isForbidden());
+        jdbc.update("UPDATE users SET role='ADMIN',enabled=false WHERE id=?",id("admin"));
+        mvc.perform(auth(get("/api/admin/audit/export"),admin)).andExpect(status().isUnauthorized());
+    }
+    @Test void auditExportRejectsInvalidBoundsAndKeepsEmptyExportsExplicit() throws Exception {
+        Session admin=login("admin");
+        for(String value:List.of("0","1001","-1","1.5"))
+            mvc.perform(auth(get("/api/admin/audit/export").param("limit",value),admin)).andExpect(status().isBadRequest());
+        mvc.perform(auth(get("/api/admin/audit/export").param("entityId","x".repeat(101)),admin)).andExpect(status().isBadRequest());
+        JsonNode empty=body(mvc.perform(auth(get("/api/admin/audit/export").param("entityId","missing"),admin)).andReturn());
+        assertThat(empty.get("returned").asInt()).isZero();
+        assertThat(empty.get("events").isEmpty()).isTrue();
+        assertThat(empty.get("truncated").asBoolean()).isFalse();
+    }
+
     private MvcResult policy(Session s,long expected,int duration,boolean approval) throws Exception {
         return post(s,"/api/admin/policy",json.writeValueAsString(Map.of("expectedVersion",expected,"maxDurationMinutes",duration,"approvalRequired",approval)));
     }

@@ -77,6 +77,7 @@ jobs:
             frontend/test-results/weekly-policy.json
             frontend/test-results/csv-mapping.json
             frontend/test-results/pagination.json
+            frontend/test-results/audit-export.json
             frontend/test-results/uat.json
             target/workflow-restart.json
             target/weekly-policy-restart.json

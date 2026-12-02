@@ -57,7 +57,8 @@ public class AdminService {
                     """,Long.class,maxMinutes,approvalRequired,actor,schedule.horizonDays(),schedule.mask(),schedule.openMinute(),schedule.closeMinute());
             jdbc.update("UPDATE policy_current SET version_id=?",id);
             Policy next=new Policy(id,maxMinutes,approvalRequired,schedule.horizonDays(),schedule.openingDays(),schedule.opensAt(),schedule.closesAt());
-            audit(actor,"POLICY_CHANGED",Long.toString(id),encode(Map.of("previousVersion",previous,"policy",next)));
+            audit(actor,"POLICY_CHANGED",Long.toString(id),encode(Map.of("previousVersion",previous,
+                    "policy",next,"before",old,"after",next,"changes",policyChanges(old,next))));
             return next;
         });
     }
@@ -212,6 +213,14 @@ public class AdminService {
                 """,(rs,row)->new AuditView(rs.getObject("id",UUID.class),rs.getString("username"),rs.getString("action"),
                     rs.getString("entity_id"),rs.getString("details"),rs.getObject("created_at",OffsetDateTime.class).toInstant().toString()));
         });
+    }
+    private Map<String,Object> policyChanges(Policy old,Policy next) {
+        var before=json.valueToTree(old);
+        var after=json.valueToTree(next);
+        Map<String,Object> changes=new LinkedHashMap<>();
+        for(String field:List.of("maxDurationMinutes","approvalRequired","horizonDays","openingDays","opensAt","closesAt"))
+            if(!before.get(field).equals(after.get(field))) changes.put(field,Map.of("from",before.get(field),"to",after.get(field)));
+        return changes;
     }
     private void audit(UUID actor,String action,String entity,String details) {
         jdbc.update("INSERT INTO admin_audit_events(id,actor_id,action,entity_id,details_json) VALUES (?,?,?,?,?)",UUID.randomUUID(),actor,action,entity,details);

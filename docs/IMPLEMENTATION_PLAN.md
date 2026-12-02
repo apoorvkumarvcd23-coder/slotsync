@@ -22,6 +22,17 @@ split/overnight windows and full v1 acceptance remain outside this increment.
 
 ## Starting point and purpose
 
+### XS04 audit diffs and traceability - 3 December
+
+S14 now has an executable [requirement/config/UAT/issue handover](AUDIT_HANDOVER.md)
+and admin-only JSON export. A bounded latest 1-1000-row query combines both audit
+tables with exact entity filtering, structured details and explicit truncation.
+New policy events retain before/after and changed business fields without
+rewriting legacy rows or migrations. Five new PostgreSQL cases, a React case,
+actual browser download and export equality across app restart provide evidence.
+This is not full-history archiving, a stable multi-request snapshot, immutable
+account naming or a complete v1 handover. Broader release gates remain open.
+
 ### XS03 bounded list filters and pagination — 27 November
 
 Resource, requester booking and approval lists now support bounded keyset
