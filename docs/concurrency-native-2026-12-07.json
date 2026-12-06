@@ -1,0 +1,82 @@
+{
+  "status": "passed",
+  "recorded_at_utc": "2026-12-06T19:30:34.182049+00:00",
+  "source_base": "446a5b52bd03f0895e14efef0f2251a2382f502c",
+  "scope": "XS05 regression verification of existing transaction behavior; application/migrations/dependencies unchanged",
+  "platform": "Windows",
+  "java": "21.0.13",
+  "postgresql": "18.3",
+  "checks": {
+    "postgresql_integration": 64,
+    "policy_unit": 1,
+    "new_concurrency_rollback_cases": 5,
+    "react_tests": 21,
+    "type_checked_build": "passed",
+    "browser_scenarios": 9,
+    "formal_uat_cases": 5,
+    "readiness_socket_cases": 2,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0
+  },
+  "new_passed_junit_cases": [
+    "simultaneousChangedPayloadForOneActorKeyHasOneWinnerAndOneKeyConflict",
+    "failedTransitionAuditPreservesPendingStateAndRetryWritesOneTransition(String)[1]",
+    "failedTransitionAuditPreservesPendingStateAndRetryWritesOneTransition(String)[2]",
+    "failureSavingFinalRequestKeyRollsBackAlreadyWrittenBookingAndAuditThenKeyCanRetry",
+    "independentSessionsReplayAfterAllFourTransactionsWaitOnTheActorRow"
+  ],
+  "asserted_database_invariants": {
+    "same_key_sessions": 4,
+    "same_key_blocked_postgresql_transactions": 4,
+    "same_key_statuses": [
+      201,
+      200,
+      200,
+      200
+    ],
+    "same_key_full_response_and_headers_equal": true,
+    "changed_payload_sessions_and_observed_waiters": 2,
+    "changed_payload_statuses": [
+      201,
+      409
+    ],
+    "changed_payload_error": "REQUEST_KEY_REUSED",
+    "single_committed_booking_audit_request_key_each": 1,
+    "final_key_insert_failure_observed_booking_and_created_audit_before_abort": true,
+    "nontransactional_test_sequence_stage": 2,
+    "aborted_create_tables_all_empty": true,
+    "same_key_retry_then_replay_statuses": [
+      201,
+      200
+    ],
+    "cancel_and_approval_audit_failure_retained_pending_state": true,
+    "retry_and_repeat_transition_write_only_one_additional_audit": true,
+    "later_create_replay_keeps_original_pending_response": true,
+    "evidence_kind": "Mandatory assertions in five passing real-PostgreSQL JUnit cases, not load/latency measurements"
+  },
+  "actual_app_restart": {
+    "replacements": 3,
+    "audit_export_unchanged": true,
+    "export_rows": 81,
+    "restricted_weekly_policy_preserved": true,
+    "exact_role_views": 8,
+    "actor_key_replay_preserved": true,
+    "windows_termination_exit_codes": [
+      1
+    ],
+    "limits": "Actual owned Java process replacement; Windows terminate exits retained, not graceful-zero proof"
+  },
+  "source_hash_basis": "CRLF normalized to GitLF; checked against staged blobs",
+  "source_files_sha256": {
+    "src/test/java/dev/slotsync/BookingIT.java": "ad4322640b0ac29e9a255490acd88eebf4abcb1d6693374612fed8dfc64c0e52",
+    "src/main/java/dev/slotsync/booking/BookingService.java": "47dba3d34b1f36815b30b3608afe13deaf51b80fd732c6b2041da3fbb66dfe81",
+    "src/main/java/dev/slotsync/booking/BookingController.java": "e00c02c15b7042004fef159e600f7a4a12933d56ff89062b5dc0ca2d89815abf",
+    "src/main/java/dev/slotsync/booking/ApprovalController.java": "e7b149e4d927b60bfbe16700eb90da3b5ae0b97600343936e2239dce9c9beb44",
+    "pom.xml": "540fdbe7d8a99d0d0b2e4c200b87a1a8be9b54bf47c8dc525f438958260b1808",
+    "frontend/package-lock.json": "d293f5b2417a3ede3473a149328d80f66b55003412c835d72917f8f0e2f45ba6",
+    ".github/workflows/ci.yml": "d47c45f2b14d58ca4908d0a89ccfbbd601fa36f2afe44edae7c26a1072c4410e"
+  },
+  "owned_native_services_stopped": true,
+  "limits": "Native Java21/PostgreSQL18 evidence is separate from Linux/PostgreSQL17 Testcontainers. Spring MockMvc plus independent sessions/DB transactions in one application context, not multi-JVM/network contention, saturation, fairness, throughput or full S17/v1 acceptance. Existing implementation passes; no production bug/fix claim. Existing Flyway newer-PG18 warning retained; CI usesPG17."
+}

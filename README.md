@@ -1,5 +1,13 @@
 # SlotSync
 
+**7 December: stronger PostgreSQL concurrency and rollback verification.**
+Five new integration cases observe real blocked transactions from independent
+sessions, verify one committed response under concurrent replay/key conflicts,
+and inject failures at request-key persistence and transition-audit boundaries.
+The existing implementation passes; no runtime or schema change was needed.
+See [transaction checks and limits](docs/CONCURRENCY.md) and
+[native evidence](docs/concurrency-native-2026-12-07.json).
+
 **3 December: administrator audit JSON and policy diffs.** Download a bounded
 event trail with explicit truncation and entity filtering. New policy events
 record before/after values and changed fields, while legacy records remain

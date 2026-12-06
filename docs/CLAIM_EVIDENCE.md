@@ -33,6 +33,7 @@ identify the native PostgreSQL 18 captures separately from Linux/PostgreSQL 17 C
 | Actor-scoped keys replay the original response; changed payload conflicts | `idempotency_requests`, `BookingService.create` | Canonical-offset, different-actor, concurrent replay JUnit tests; browser dropped-response retry |
 | Database conflicts become 409; deadlock retries are whole-transaction and bounded | `BookingService.atomic` and resource/actor locks | Concurrent overlaps, injected 40P01 success and exhausted-budget tests |
 | Booking, replay response and audit commit together | V3 migration, `BookingService` | Audit-trigger failure verifies no booking/key/audit partial write |
+| Contended independent sessions preserve one publication; late failures and transitions roll back | Existing actor locks and `BookingService` transaction boundary | Five new `BookingIT` cases observe4 or2 PostgreSQL lock waiters, assert201/200 replay or201/409 changed-key outcomes, inject final-key failure with a nontransactional stage witness and verify cancel/approval audit rollback/retry. See [exact checks and limits](CONCURRENCY.md) |
 
 ## Remaining core gates
 

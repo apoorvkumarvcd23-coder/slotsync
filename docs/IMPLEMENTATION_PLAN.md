@@ -22,6 +22,17 @@ split/overnight windows and full v1 acceptance remain outside this increment.
 
 ## Starting point and purpose
 
+### XS05 concurrency and rollback regression gates - 7 December
+
+S05/S06 now have five additional real PostgreSQL integration cases. Tests gate
+independent sessions on a held actor row and observe all waiting transactions
+before release, then check identical-key replay or conflicting-key outcomes.
+A final request-key failure rolls back already inserted booking/audit rows;
+cancel/approval audit failures preserve pending state and retry once.
+These checks verify existing transactional behavior without changing application
+code, migrations or dependencies. See [scope and evidence](CONCURRENCY.md).
+Multi-JVM load, throughput measurement and full S17/v1 gates remain open.
+
 ### XS04 audit diffs and traceability - 3 December
 
 S14 now has an executable [requirement/config/UAT/issue handover](AUDIT_HANDOVER.md)

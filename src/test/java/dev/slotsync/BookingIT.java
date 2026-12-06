@@ -14,6 +14,9 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.Callable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -203,6 +206,153 @@ class BookingIT {
         }
         assertThat(count("bookings")).isEqualTo(1);
         assertThat(count("audit_events")).isEqualTo(1);
+    }
+
+    @Test
+    void independentSessionsReplayAfterAllFourTransactionsWaitOnTheActorRow() throws Exception {
+        var sessions = List.of(login("alice"),login("alice"),login("alice"),login("alice"));
+        Instant start=future();
+        String payload=body(ROOM,start,start.plusSeconds(3600));
+        var results=actorBlockedRace(sessions.stream().<Callable<MvcResult>>map(session ->
+                () -> create(session,"gated-identical-key",payload)).toList());
+        assertThat(results.stream().map(r->r.getResponse().getStatus()).toList())
+                .containsExactlyInAnyOrder(201,200,200,200);
+        String original=results.stream().filter(r->r.getResponse().getStatus()==201).findFirst()
+                .orElseThrow().getResponse().getContentAsString();
+        for(var result:results) {
+            assertThat(result.getResponse().getContentAsString()).isEqualTo(original);
+            assertThat(result.getResponse().getHeader("Idempotent-Replayed"))
+                    .isEqualTo(result.getResponse().getStatus()==200?"true":"false");
+        }
+        assertSinglePublication();
+    }
+
+    @Test
+    void simultaneousChangedPayloadForOneActorKeyHasOneWinnerAndOneKeyConflict() throws Exception {
+        Session first=login("alice"),second=login("alice");
+        Instant start=future();
+        String room=body(ROOM,start,start.plusSeconds(3600));
+        String other=body(OTHER,start,start.plusSeconds(3600));
+        var results=actorBlockedRace(List.of(
+                () -> create(first,"gated-changed-key",room),
+                () -> create(second,"gated-changed-key",other)));
+        assertThat(results.stream().map(r->r.getResponse().getStatus()).toList())
+                .containsExactlyInAnyOrder(201,409);
+        var conflict=results.stream().filter(r->r.getResponse().getStatus()==409).findFirst().orElseThrow();
+        assertThat(parse(conflict).get("code").asText()).isEqualTo("REQUEST_KEY_REUSED");
+        assertSinglePublication();
+    }
+
+    @Test
+    void failureSavingFinalRequestKeyRollsBackAlreadyWrittenBookingAndAuditThenKeyCanRetry() throws Exception {
+        Session alice=login("alice");
+        Instant start=future();
+        String payload=body(ROOM,start,start.plusSeconds(3600));
+        jdbc.execute("CREATE SEQUENCE slotsync_test_key_stage");
+        jdbc.execute("""
+                CREATE FUNCTION slotsync_test_fail_key() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                  PERFORM setval('slotsync_test_key_stage',
+                    CASE WHEN EXISTS(SELECT 1 FROM bookings WHERE id=NEW.booking_id)
+                      AND EXISTS(SELECT 1 FROM audit_events WHERE booking_id=NEW.booking_id AND action='CREATED')
+                    THEN 2 ELSE 1 END);
+                  RAISE EXCEPTION 'synthetic request-key persistence failure';
+                END $$""");
+        jdbc.execute("CREATE TRIGGER slotsync_test_fail_key BEFORE INSERT ON idempotency_requests FOR EACH ROW EXECUTE FUNCTION slotsync_test_fail_key()");
+        try {
+            var failed=create(alice,"final-key-rollback",payload);
+            assertThat(failed.getResponse().getStatus()).isEqualTo(503);
+            assertThat(parse(failed).get("code").asText()).isEqualTo("STORAGE_UNAVAILABLE");
+            // Sequences are nontransactional: this witness proves both rows existed before failure.
+            assertThat(jdbc.queryForObject("SELECT last_value FROM slotsync_test_key_stage",Long.class)).isEqualTo(2);
+            assertNoWrites();
+        } finally {
+            jdbc.execute("DROP TRIGGER slotsync_test_fail_key ON idempotency_requests");
+            jdbc.execute("DROP FUNCTION slotsync_test_fail_key()");
+            jdbc.execute("DROP SEQUENCE slotsync_test_key_stage");
+        }
+        var created=create(alice,"final-key-rollback",payload);
+        var replay=create(alice,"final-key-rollback",payload);
+        assertThat(created.getResponse().getStatus()).isEqualTo(201);
+        assertThat(replay.getResponse().getStatus()).isEqualTo(200);
+        assertThat(replay.getResponse().getContentAsString()).isEqualTo(created.getResponse().getContentAsString());
+        assertSinglePublication();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings={"cancel","approve"})
+    void failedTransitionAuditPreservesPendingStateAndRetryWritesOneTransition(String operation) throws Exception {
+        Session owner=login("alice"),actor=operation.equals("cancel")?owner:login("approver");
+        Instant start=future();
+        String payload=body(ROOM,start,start.plusSeconds(3600));
+        var original=create(owner,"transition-rollback",payload);
+        UUID id=UUID.fromString(parse(original).get("id").asText());
+        String path=operation.equals("cancel")?"/api/bookings/"+id+"/cancel":"/api/approvals/"+id+"/decision";
+        installFailure("RAISE EXCEPTION 'synthetic transition audit failure';");
+        try {
+            var failed=transition(actor,path,operation);
+            assertThat(failed.getResponse().getStatus()).isEqualTo(503);
+            assertThat(jdbc.queryForObject("SELECT status FROM bookings WHERE id=?",String.class,id)).isEqualTo("PENDING");
+            assertSinglePublication();
+        } finally { removeFailure(); }
+        String expected=operation.equals("cancel")?"CANCELLED":"APPROVED";
+        for(int i=0;i<2;i++) {
+            var applied=transition(actor,path,operation);
+            assertThat(applied.getResponse().getStatus()).isEqualTo(200);
+            assertThat(parse(applied).get("status").asText()).isEqualTo(expected);
+        }
+        assertThat(jdbc.queryForObject("SELECT status FROM bookings WHERE id=?",String.class,id)).isEqualTo(expected);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE booking_id=? AND action=? AND new_status=?",
+                Integer.class,id,expected,expected)).isEqualTo(1);
+        assertThat(count("audit_events")).isEqualTo(2);
+        assertThat(count("idempotency_requests")).isEqualTo(1);
+        assertThat(count("bookings")).isEqualTo(1);
+        assertThat(parse(create(owner,"transition-rollback",payload)).get("status").asText()).isEqualTo("PENDING");
+    }
+
+    private List<MvcResult> actorBlockedRace(List<Callable<MvcResult>> requests) throws Exception {
+        var executor=Executors.newFixedThreadPool(requests.size());
+        var blocker=jdbc.getDataSource().getConnection();
+        try {
+            blocker.setAutoCommit(false);
+            try(var statement=blocker.prepareStatement("SELECT id FROM users WHERE id=? FOR UPDATE")) {
+                statement.setObject(1,ALICE);
+                try(var rows=statement.executeQuery()) { assertThat(rows.next()).isTrue(); }
+            }
+            var calls=requests.stream().map(executor::submit).toList();
+            long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(10);
+            int waiting=0;
+            while(System.nanoTime()<deadline) {
+                waiting=jdbc.queryForObject("""
+                    SELECT count(*) FROM pg_stat_activity
+                    WHERE datname=current_database() AND wait_event_type='Lock'
+                      AND query LIKE 'SELECT role,enabled FROM users WHERE id=%'""",Integer.class);
+                if(waiting==requests.size()) break;
+                Thread.sleep(10);
+            }
+            assertThat(waiting).as("independent PostgreSQL transactions blocked on the held actor row")
+                    .isEqualTo(requests.size());
+            blocker.commit();
+            var results=new java.util.ArrayList<MvcResult>();
+            for(var call:calls) results.add(call.get(20,TimeUnit.SECONDS));
+            return results;
+        } finally {
+            // Release the database gate before waiting for workers, even after a failed assertion.
+            try { blocker.rollback(); } finally { blocker.close(); executor.shutdownNow(); }
+            assertThat(executor.awaitTermination(20,TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    private void assertSinglePublication() {
+        assertThat(count("bookings")).isEqualTo(1);
+        assertThat(count("audit_events")).isEqualTo(1);
+        assertThat(count("idempotency_requests")).isEqualTo(1);
+    }
+
+    private MvcResult transition(Session actor,String path,String operation) throws Exception {
+        var request=authorized(post(path),actor);
+        if(operation.equals("approve")) request.contentType("application/json").content("{\"decision\":\"APPROVED\"}");
+        return mvc.perform(request).andReturn();
     }
 
     @Test
